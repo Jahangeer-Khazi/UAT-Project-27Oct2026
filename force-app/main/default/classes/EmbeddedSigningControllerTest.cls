@@ -152,6 +152,77 @@ System.assertNotEquals(null, result, 'Signing URL should be returned');
         Test.stopTest();
     }
     
+    @isTest
+    static void testSendEnvelopePreviewIla() {
+        Case testCase = [SELECT Id FROM Case WHERE Case_Model__c = 'ila' LIMIT 1];
+        Test.startTest();
+        String result = EmbeddedSigningController.sendEnvelope(testCase.Id, EmbeddedSigningController.CHANNEL_PREVIEW);
+        Test.stopTest();
+    }
+
+    @isTest
+    static void testSendEnvelopePreviewAlburaq() {
+        Case testCase = [SELECT Id FROM Case WHERE Case_Model__c = 'alburaq' LIMIT 1];
+        Test.startTest();
+        String result = EmbeddedSigningController.sendEnvelope(testCase.Id, EmbeddedSigningController.CHANNEL_PREVIEW);
+        Test.stopTest();
+    }
+
+    @isTest
+    static void testGetRecipientPreviewUrl() {
+        Test.setMock(HttpCalloutMock.class, new DocuSignPreviewMock(201));
+        Test.startTest();
+        String result = EmbeddedSigningController.getRecipientPreviewUrl('test-env-id', 'https://example.com/returnUrl');
+        Test.stopTest();
+        System.assertEquals('https://example.com/preview-url', result, 'Preview URL should be returned');
+    }
+
+    @isTest
+    static void testGetRecipientPreviewUrlError() {
+        Test.setMock(HttpCalloutMock.class, new DocuSignPreviewMock(400));
+        Boolean thrown = false;
+        Test.startTest();
+        try {
+            EmbeddedSigningController.getRecipientPreviewUrl('test-env-id', 'https://example.com/returnUrl');
+        } catch (AuraHandledException e) {
+            thrown = true;
+            System.assert(e.getMessage().contains('recipient preview failed'), e.getMessage());
+        }
+        Test.stopTest();
+        System.assert(thrown, 'An AuraHandledException should be thrown when DocuSign rejects the preview');
+    }
+
+    @isTest
+    static void testGetRecipientPreviewUrlBlankEnvelope() {
+        Boolean thrown = false;
+        try {
+            EmbeddedSigningController.getRecipientPreviewUrl('', 'https://example.com/returnUrl');
+        } catch (AuraHandledException e) {
+            thrown = true;
+        }
+        System.assert(thrown, 'A blank envelope Id should be rejected');
+    }
+
+    // Mock for DocuSign recipients + recipient preview calls
+    private class DocuSignPreviewMock implements HttpCalloutMock {
+        private Integer previewStatus;
+        DocuSignPreviewMock(Integer previewStatus) {
+            this.previewStatus = previewStatus;
+        }
+        public HttpResponse respond(HttpRequest req) {
+            HttpResponse res = new HttpResponse();
+            res.setHeader('Content-Type', 'application/json');
+            if (req.getEndpoint().endsWith('/recipients')) {
+                res.setStatusCode(200);
+                res.setBody('{"signers":[{"recipientId":"1","name":"Test Customer"}]}');
+            } else {
+                res.setStatusCode(previewStatus);
+                res.setBody(previewStatus == 201 ? '{"url":"https://example.com/preview-url"}' : '{"errorCode":"ENVELOPE_INVALID_STATUS"}');
+            }
+            return res;
+        }
+    }
+
     // Mock for DocuSign signing URL
     private class DocuSignSigningMock implements HttpCalloutMock {
         public HttpResponse respond(HttpRequest req) {
