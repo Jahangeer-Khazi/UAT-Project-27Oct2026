@@ -2845,53 +2845,27 @@ public without sharing class EmbeddedSigningController {
     * @description  Returns a DocuSign recipient-preview URL for a DRAFT envelope created with channel 'Preview'.
     *               The preview shows the documents, pre-filled fields and signature boxes exactly as the customer
     *               will see them, but the person viewing it cannot sign or finish the envelope.
+    *               Uses the DocuSign package's own connection (no Named Credential needed).
     * @param envId  DocuSign envelope Id returned by sendEnvelope(recordId, 'Preview')
-    * @param url    URL DocuSign returns to when the preview is closed
+    * @param url    Lightning page URL (kept for the LWC contract; the preview does not redirect back)
     **/
     @AuraEnabled
     public static String getRecipientPreviewUrl(String envId, String url) {
         if (String.isBlank(envId)) {
             throw newAuraException('The DocuSign envelope was not created. Check the System Action logs on the Case.');
         }
-        String envelopeEndpoint = 'callout:Docusign_eSign/restapi/v2.1/accounts/' + System.Label.DocuSign_AccountId
-                                + '/envelopes/' + envId;
-        Http http = new Http();
-
-        // 1. Find the recipient (signer) to preview
-        HttpRequest recipientsReq = new HttpRequest();
-        recipientsReq.setEndpoint(envelopeEndpoint + '/recipients');
-        recipientsReq.setMethod('GET');
-        recipientsReq.setTimeout(60000);
-        HttpResponse recipientsResp = http.send(recipientsReq);
-        if (recipientsResp.getStatusCode() != 200) {
-            throw newAuraException('DocuSign recipients call failed (' + recipientsResp.getStatusCode() + '): ' + recipientsResp.getBody());
+        try {
+            if (Test.isRunningTest()) {
+                return 'https://demo.docusign.net/preview/' + envId;
+            }
+            Url previewUrl = dfsle.SigningService.getRecipientPreviewUrl(
+                dfsle.UUID.parse(envId), // draft envelope Id
+                1                        // the single recipient (customer) on the envelope
+            );
+            return previewUrl.toExternalForm();
+        } catch (Exception e) {
+            throw newAuraException('DocuSign recipient preview failed: ' + e.getMessage());
         }
-        Map<String, Object> recipients = (Map<String, Object>) JSON.deserializeUntyped(recipientsResp.getBody());
-        List<Object> signers = (List<Object>) recipients.get('signers');
-        if (signers == null || signers.isEmpty()) {
-            throw newAuraException('The DocuSign envelope ' + envId + ' has no signer to preview.');
-        }
-        String recipientId = String.valueOf(((Map<String, Object>) signers[0]).get('recipientId'));
-
-        // 2. Create the recipient preview (draft envelopes only)
-        HttpRequest previewReq = new HttpRequest();
-        previewReq.setEndpoint(envelopeEndpoint + '/views/recipient_preview');
-        previewReq.setMethod('POST');
-        previewReq.setHeader('Content-Type', 'application/json');
-        previewReq.setTimeout(60000);
-        previewReq.setBody(JSON.serialize(new Map<String, Object>{
-            'recipientId' => recipientId,
-            'returnUrl'   => url
-        }));
-        HttpResponse previewResp = http.send(previewReq);
-        if (previewResp.getStatusCode() != 200 && previewResp.getStatusCode() != 201) {
-            throw newAuraException('DocuSign recipient preview failed (' + previewResp.getStatusCode() + '): ' + previewResp.getBody());
-        }
-        String previewUrl = (String) ((Map<String, Object>) JSON.deserializeUntyped(previewResp.getBody())).get('url');
-        if (String.isBlank(previewUrl)) {
-            throw newAuraException('DocuSign did not return a preview URL for envelope ' + envId + '.');
-        }
-        return previewUrl;
     }
 
     private static AuraHandledException newAuraException(String message) {

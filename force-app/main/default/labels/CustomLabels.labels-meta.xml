@@ -1657,13 +1657,6 @@ services and better serve you in the future.</value>
         <value>Delete</value>
     </labels>
     <labels>
-        <fullName>DocuSign_AccountId</fullName>
-        <language>en_US</language>
-        <protected>false</protected>
-        <shortDescription>DocuSign_AccountId</shortDescription>
-        <value>18325281</value>
-    </labels>
-    <labels>
         <fullName>DRAW_ID_NOT_FOUND</fullName>
         <categories>Raffle, ShowRaffle</categories>
         <language>en_US</language>
