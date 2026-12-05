@@ -187,6 +187,39 @@ System.assertNotEquals(null, result, 'Signing URL should be returned');
         System.assert(thrown, 'A blank envelope Id should be rejected');
     }
 
+    @isTest
+    static void testGetCustomerEmailDetails() {
+        Case testCase = [SELECT Id, cc_Full_Name__c, cc_Email_Address__c FROM Case WHERE Case_Model__c = 'ila' LIMIT 1];
+        Map<String, String> details = EmbeddedSigningController.getCustomerEmailDetails(testCase.Id);
+        System.assertEquals(testCase.cc_Email_Address__c, details.get('email'));
+        System.assertEquals(testCase.cc_Full_Name__c, details.get('name'));
+    }
+
+    @isTest
+    static void testSendEnvelopeToCustomerEmail() {
+        Case testCase = [SELECT Id, AccountId FROM Case WHERE Case_Model__c = 'ila' LIMIT 1];
+        update new Account(Id = testCase.AccountId, PersonEmail = 'customer.test@example.com');
+        Test.startTest();
+        String result = EmbeddedSigningController.sendEnvelopeToCustomerEmail(testCase.Id);
+        Test.stopTest();
+        System.assertNotEquals(null, result, 'sendEnvelope returns an empty string (not null) in tests');
+    }
+
+    @isTest
+    static void testSendEnvelopeToCustomerEmailBlankEmail() {
+        Case testCase = [SELECT Id, AccountId FROM Case WHERE Case_Model__c = 'alburaq' LIMIT 1];
+        update new Account(Id = testCase.AccountId, PersonEmail = null);
+        Boolean thrown = false;
+        Test.startTest();
+        try {
+            EmbeddedSigningController.sendEnvelopeToCustomerEmail(testCase.Id);
+        } catch (AuraHandledException e) {
+            thrown = true;
+        }
+        Test.stopTest();
+        System.assert(thrown, 'Sending without a customer email should be rejected');
+    }
+
     // Mock for DocuSign signing URL
     private class DocuSignSigningMock implements HttpCalloutMock {
         public HttpResponse respond(HttpRequest req) {

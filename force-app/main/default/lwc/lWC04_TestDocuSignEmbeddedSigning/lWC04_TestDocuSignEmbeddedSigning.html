@@ -1,21 +1,33 @@
 <template>
-    <lightning-card title="DocuSign Document Preview">
+    <lightning-card title="DocuSign Documents">
         <div class="slds-p-around_medium">
-            <lightning-button 
-                label="Preview Documents" 
-                variant="brand" 
+            <lightning-button
+                label="Preview Documents"
+                variant="brand"
                 onclick={handleClick}
-                disabled={loadingSpinner}>
+                disabled={isBusy}>
             </lightning-button>
-            
+
+            <lightning-button
+                class="slds-m-left_small"
+                label="Send to Customer by Email"
+                variant="neutral"
+                icon-name="utility:email"
+                onclick={handleSendEmail}
+                disabled={isBusy}>
+            </lightning-button>
+
             <template if:true={loadingSpinner}>
                 <lightning-spinner alternative-text="Loading" size="large"></lightning-spinner>
             </template>
-            
+
             <template if:true={envelopeId}>
                 <div class="slds-m-top_medium">
+                    <p><strong>{resultLabel}</strong></p>
                     <p>Envelope ID: <strong>{envelopeId}</strong></p>
-                    <p>Time taken: <strong>{processingTime} seconds</strong></p>
+                    <template if:true={processingTime}>
+                        <p>Time taken: <strong>{processingTime} seconds</strong></p>
+                    </template>
                 </div>
             </template>
         </div>

@@ -9,6 +9,8 @@ public without sharing class EmbeddedSigningController {
     // Channel used by the LWC lWC04_TestDocuSignEmbeddedSigning: the envelope is saved as a DRAFT
     // (never sent) and opened in DocuSign's recipient preview, so nobody can sign or complete it.
     public static final String CHANNEL_PREVIEW = 'Preview';
+    // Channel where DocuSign emails the envelope to the customer (Case.cc_Email_Address__c) for remote signing.
+    public static final String CHANNEL_EMAIL = 'Email';
 
     @AuraEnabled
     public static String sendEnvelope(Id recordId, String channel) {
@@ -2436,7 +2438,7 @@ public without sharing class EmbeddedSigningController {
                 null, //Optional phone number
                 'Contact', //Role Name. Specify the exact role name from template
                 new dfsle.Entity(cItem.Id)); //source object for the Recipient.
-            myRecipient.withTabs(tabList);
+            myRecipient = myRecipient.withTabs(tabList);
 
         }else if(channel == 'In-App') {
 
@@ -2866,6 +2868,38 @@ public without sharing class EmbeddedSigningController {
         } catch (Exception e) {
             throw newAuraException('DocuSign recipient preview failed: ' + e.getMessage());
         }
+    }
+
+    /**
+    * @description  Returns the customer name and email that the Email channel uses (formula fields from the Case Contact),
+    *               so the LWC can ask the user to confirm them before sending.
+    **/
+    @AuraEnabled
+    public static Map<String, String> getCustomerEmailDetails(Id recordId) {
+        List<Case> cases = [SELECT cc_Full_Name__c, cc_Email_Address__c FROM Case WHERE Id = :recordId LIMIT 1];
+        if (cases.isEmpty()) {
+            throw newAuraException('Case not found.');
+        }
+        return new Map<String, String>{
+            'name'  => cases[0].cc_Full_Name__c,
+            'email' => cases[0].cc_Email_Address__c
+        };
+    }
+
+    /**
+    * @description  Sends the full loan document pack to the customer through DocuSign (Email channel).
+    *               The customer is the only recipient, so internal users cannot sign. When the customer completes it,
+    *               the usual write-back runs (signed PDFs on the Case, Case status/sub-status update).
+    * @return       The DocuSign envelope Id, or null when the send failed (the error is logged as a System_Action__c;
+    *               this method does not throw in that case so the log record is not rolled back).
+    **/
+    @AuraEnabled
+    public static String sendEnvelopeToCustomerEmail(Id recordId) {
+        Map<String, String> customer = getCustomerEmailDetails(recordId);
+        if (String.isBlank(customer.get('email'))) {
+            throw newAuraException('The customer has no email address on this Case (Contact email is empty). Add it before sending.');
+        }
+        return sendEnvelope(recordId, CHANNEL_EMAIL);
     }
 
     private static AuraHandledException newAuraException(String message) {
