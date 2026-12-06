@@ -5,7 +5,41 @@
                 label="Send for Signature" 
                 variant="brand" 
                 onclick={handleClick}
-                disabled={loadingSpinner}>
+                disabled={isBusy}>
+            </lightning-button>
+
+        </br>
+        </br>
+
+            <lightning-button 
+                label="Preview Documents" 
+                variant="brand" 
+                onclick={handlePreviewClick}
+                disabled={isBusy}>
+            </lightning-button>
+         
+        </br>
+        </br>
+
+            <lightning-button
+                class="slds-m-left_small"
+                label="Send to Customer by Email"
+                variant="brand"
+                icon-name="utility:email"
+                onclick={handleSendEmail}
+                disabled={isBusy}>
+            </lightning-button>
+
+        </br>
+        </br>
+
+            <lightning-button
+                class="slds-m-left_small"
+                label="Download"
+                variant="brand"
+                icon-name="utility:download"
+                onclick={handleDownloadPack}
+                disabled={isBusy}>
             </lightning-button>
             
             <template if:true={loadingSpinner}>
@@ -14,8 +48,13 @@
             
             <template if:true={envelopeId}>
                 <div class="slds-m-top_medium">
+                    <!--<p>Envelope ID: <strong>{envelopeId}</strong></p> -->
+                    <!--<p>Time taken: <strong>{processingTime} seconds</strong></p> -->
+                    <p><strong>{resultLabel}</strong></p>
                     <p>Envelope ID: <strong>{envelopeId}</strong></p>
-                    <p>Time taken: <strong>{processingTime} seconds</strong></p>
+                    <template if:true={processingTime}>
+                        <p>Time taken: <strong>{processingTime} seconds</strong></p>
+                    </template>
                 </div>
             </template>
         </div>

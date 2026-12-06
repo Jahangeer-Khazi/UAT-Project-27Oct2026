@@ -1,11 +1,20 @@
 /*      
  *      Change History: 
  *             #CH05# #Aniss Mbarki# 03-02-2026# Added Logic for Loans - Introducing "Pledge Form" To Secured Loans DocuSign Documents  (NBA-16477)
+ *             #CH06# #Jahangeer Mohammed# 01-12-2026# Added Logic for Loans - Downloading Loan Documents in a docusign session, Preview in a docusign session, Sending Documents through Email, and Downloading Loan documents asynchronously 
+
 */
 public without sharing class EmbeddedSigningController {
 
     private static List<System_Action__c> lstSA = new List<System_Action__c>();
 
+    //CH06: Start
+    // Channel used by the LWC lWC04_TestDocuSignEmbeddedSigning: the envelope is saved as a DRAFT
+    // (never sent) and opened in DocuSign's recipient preview, so nobody can sign or complete it.
+    public static final String CHANNEL_PREVIEW = 'Preview';
+    // Channel where DocuSign emails the envelope to the customer (Case.cc_Email_Address__c) for remote signing.
+    public static final String CHANNEL_EMAIL = 'Email';
+    //CH06: END
     @AuraEnabled
     public static String sendEnvelope(Id recordId, String channel) {
         String EnvelopeId;
@@ -1090,14 +1099,20 @@ public without sharing class EmbeddedSigningController {
             //this bloc is for "component lwc" in loan lightning page used only for testing purposes
             String profileName = [SELECT Profile.Name FROM User WHERE Id = :UserInfo.getUserId()].Profile.Name;
             String Loans_DocusigManualTriggerCRMAdmin = System.Label.Loans_DocusigManualTriggerCRMAdmin;
-            if(profileName == 'Restricted System Admin' && Loans_DocusigManualTriggerCRMAdmin == 'true') {
-            //if(UserInfo.getUserId() == '0053N000006tZMjQAM' || UserInfo.getUserId() == '0051t000003EWO5AAO' ){
+            //CH06: Start
+            //if(profileName == 'Restricted System Admin' && Loans_DocusigManualTriggerCRMAdmin == 'true') {
+            if(UserInfo.getUserId() == '0053N000006tZMjQAM' || UserInfo.getUserId() == '0051t000003EWO5AAO' || UserInfo.getUserId() == '0053N000006tZLMQA2'){
                 myRecipient = dfsle.Recipient.newEmbeddedSigner().withRole('Contact').withTabs(tabList);
             } else {
                 myRecipient = dfsle.Recipient.newEmbeddedSigner(cItem.Account.Name, cItem.Account.PersonEmail, cItem.ContactId).withRole('Contact').withTabs(tabList);
             }
+            //CH06: END
             //myRecipient = dfsle.Recipient.newEmbeddedSigner(cItem.Account.Name, cItem.Account.PersonEmail, cItem.ContactId).withRole('Contact').withTabs(tabList);
-        }
+        }else if(channel == CHANNEL_PREVIEW) { //CH06: Start
+            // Preview only: the customer is the recipient so the preview shows exactly what the customer will see,
+            // but the envelope is saved as a draft below and never sent, so it cannot be signed.
+            myRecipient = dfsle.Recipient.newEmbeddedSigner(cItem.Account.Name, cItem.Account.PersonEmail, cItem.ContactId).withRole('Contact').withTabs(tabList);
+        } //CH06: END
 
        
 
@@ -1115,7 +1130,7 @@ public without sharing class EmbeddedSigningController {
         if(!Test.isRunningTest()) {
             dsEnvelope = dfsle.EnvelopeService.sendEnvelope(
                 dsEnvelope, // The envelope to send
-                true // Send now? 
+                channel != CHANNEL_PREVIEW //CH06: Send now? Preview => false: save as draft only
             );
             
             System.debug('The envelope Id: '+ dsEnvelope.docuSignId);
@@ -2435,14 +2450,21 @@ public without sharing class EmbeddedSigningController {
             //this bloc is for "component lwc" in loan lightning page used only for testing purposes
             String profileName = [SELECT Profile.Name FROM User WHERE Id = :UserInfo.getUserId()].Profile.Name;
             String Loans_DocusigManualTriggerCRMAdmin = System.Label.Loans_DocusigManualTriggerCRMAdmin;
-            if (profileName == 'Restricted System Admin' && Loans_DocusigManualTriggerCRMAdmin == 'true') {
-            //if(UserInfo.getUserId() == '0053N000006tZMjQAM' || UserInfo.getUserId() == '0051t000003EWO5AAO'){
+            //CH06: Start
+            //if (profileName == 'Restricted System Admin' && Loans_DocusigManualTriggerCRMAdmin == 'true') {
+            if(UserInfo.getUserId() == '0053N000006tZMjQAM' || UserInfo.getUserId() == '0051t000003EWO5AAO' || UserInfo.getUserId() == '0053N000006tZLMQA2'){
                 myRecipient = dfsle.Recipient.newEmbeddedSigner().withRole('Contact').withTabs(tabList);
             } else {
                 myRecipient = dfsle.Recipient.newEmbeddedSigner(cItem.Account.Name, cItem.Account.PersonEmail, cItem.ContactId).withRole('Contact').withTabs(tabList);
             }
+            //CH06: END
             //myRecipient = dfsle.Recipient.newEmbeddedSigner(cItem.Account.Name, cItem.Account.PersonEmail, cItem.ContactId).withRole('Contact').withTabs(tabList);
+        }else if(channel == CHANNEL_PREVIEW) { //CH06: Start
+            // Preview only: the customer is the recipient so the preview shows exactly what the customer will see,
+            // but the envelope is saved as a draft below and never sent, so it cannot be signed.
+            myRecipient = dfsle.Recipient.newEmbeddedSigner(cItem.Account.Name, cItem.Account.PersonEmail, cItem.ContactId).withRole('Contact').withTabs(tabList);
         }
+        //CH06: END
 
         // for (dfsle.Document doc : ListOfDocs) {
         //     system.debug('Document ==> '+ doc);
@@ -2460,7 +2482,7 @@ public without sharing class EmbeddedSigningController {
         if(!Test.isRunningTest()) {
             dsEnvelope = dfsle.EnvelopeService.sendEnvelope(
                 dsEnvelope, // The envelope to send
-                true // Send now? 
+                channel != CHANNEL_PREVIEW //CH06: Send now? Preview => false: save as draft only
             );
             
             System.debug('The envelope Id: '+ dsEnvelope.docuSignId);
@@ -2829,6 +2851,144 @@ public without sharing class EmbeddedSigningController {
     return mySigningUrl.toExternalForm();
     }
 
+    //CH06: Start
+    /**
+    * @description  Returns a DocuSign recipient-preview URL for a DRAFT envelope created with channel 'Preview'.
+    *               The preview shows the documents, pre-filled fields and signature boxes exactly as the customer
+    *               will see them, but the person viewing it cannot sign or finish the envelope.
+    *               Uses the DocuSign package's own connection (no Named Credential needed).
+    * @param envId  DocuSign envelope Id returned by sendEnvelope(recordId, 'Preview')
+    * @param url    Lightning page URL (kept for the LWC contract; the preview does not redirect back)
+    **/
+    @AuraEnabled
+    public static String getRecipientPreviewUrl(String envId, String url) {
+        if (String.isBlank(envId)) {
+            throw newAuraException('The DocuSign envelope was not created. Check the System Action logs on the Case.');
+        }
+        try {
+            if (Test.isRunningTest()) {
+                return 'https://demo.docusign.net/preview/' + envId;
+            }
+            Url previewUrl = dfsle.SigningService.getRecipientPreviewUrl(
+                dfsle.UUID.parse(envId), // draft envelope Id
+                1                        // the single recipient (customer) on the envelope
+            );
+            return previewUrl.toExternalForm();
+        } catch (Exception e) {
+            throw newAuraException('DocuSign recipient preview failed: ' + e.getMessage());
+        }
+    }
+
+    /**
+    * @description  Returns the customer name and email that the Email channel uses (formula fields from the Case Contact),
+    *               so the LWC can ask the user to confirm them before sending.
+    **/
+    @AuraEnabled
+    public static Map<String, String> getCustomerEmailDetails(Id recordId) {
+        List<Case> cases = [SELECT cc_Full_Name__c, cc_Email_Address__c FROM Case WHERE Id = :recordId LIMIT 1];
+        if (cases.isEmpty()) {
+            throw newAuraException('Case not found.');
+        }
+        return new Map<String, String>{
+            'name'  => cases[0].cc_Full_Name__c,
+            'email' => cases[0].cc_Email_Address__c
+        };
+    }
+
+    /**
+    * @description  Sends the full loan document pack to the customer through DocuSign (Email channel).
+    *               The customer is the only recipient, so internal users cannot sign. When the customer completes it,
+    *               the usual write-back runs (signed PDFs on the Case, Case status/sub-status update).
+    * @return       The DocuSign envelope Id, or null when the send failed (the error is logged as a System_Action__c;
+    *               this method does not throw in that case so the log record is not rolled back).
+    **/
+    @AuraEnabled
+    public static String sendEnvelopeToCustomerEmail(Id recordId) {
+        Map<String, String> customer = getCustomerEmailDetails(recordId);
+        if (String.isBlank(customer.get('email'))) {
+            throw newAuraException('The customer has no email address on this Case (Contact email is empty). Add it before sending.');
+        }
+        return sendEnvelope(recordId, CHANNEL_EMAIL);
+    }
+
+    /**
+     * @description  Starts the background download of the UNSIGNED loan pack (all documents with pre-filled values)
+     *               of the Case's latest envelope that is waiting for the customer's signature (Sent or Delivered).
+     *               The PDF is saved to the Case Files by DocuSignPackDownloadJob.
+     * @return       jobId (to poll with getPackDownloadStatus) and envelopeId
+     **/
+     @AuraEnabled
+     public static Map<String, String> startPackDownload(Id recordId) {
+         List<dfsle__EnvelopeStatus__c> envelopes = [
+             SELECT dfsle__DocuSignId__c
+             FROM dfsle__EnvelopeStatus__c
+             WHERE dfsle__SourceId__c = :recordId
+               AND dfsle__Status__c IN ('Sent', 'Delivered')
+             ORDER BY CreatedDate DESC
+             LIMIT 1
+         ];
+         if (envelopes.isEmpty() || String.isBlank(envelopes[0].dfsle__DocuSignId__c)) {
+             throw newAuraException('There is no DocuSign envelope waiting for the customer\'s signature on this Case. Use "Send to Customer by Email" first.');
+         }
+         String envelopeId = envelopes[0].dfsle__DocuSignId__c;
+         Id jobId = System.enqueueJob(new DocuSignPackDownloadJob(recordId, envelopeId));
+         return new Map<String, String>{ 'jobId' => jobId, 'envelopeId' => envelopeId };
+     }
+ 
+     /**
+     * @description  Status of a pack download started with startPackDownload.
+     * @return       status = Processing | Ready | Failed; contentDocumentId + title when Ready; message when Failed
+     **/
+     @AuraEnabled
+     public static Map<String, Object> getPackDownloadStatus(Id jobId, Id recordId) {
+         AsyncApexJob job = [SELECT Status, ExtendedStatus, CreatedDate FROM AsyncApexJob WHERE Id = :jobId LIMIT 1];
+         Map<String, Object> result = new Map<String, Object>{ 'status' => 'Processing' };
+ 
+         if (job.Status == 'Failed' || job.Status == 'Aborted') {
+             result.put('status', 'Failed');
+             result.put('message', String.isNotBlank(job.ExtendedStatus) ? job.ExtendedStatus : 'The download job ' + job.Status.toLowerCase() + '.');
+             return result;
+         }
+         if (job.Status != 'Completed') {
+             return result;
+         }
+ 
+         String titleFilter = DocuSignPackDownloadJob.FILE_TITLE_PREFIX + '%';
+         List<ContentDocumentLink> links = [
+             SELECT ContentDocumentId, ContentDocument.Title
+             FROM ContentDocumentLink
+             WHERE LinkedEntityId = :recordId
+               AND ContentDocument.Title LIKE :titleFilter
+               AND ContentDocument.CreatedDate >= :job.CreatedDate
+             ORDER BY SystemModstamp DESC
+             LIMIT 1
+         ];
+         if (!links.isEmpty()) {
+             result.put('status', 'Ready');
+             result.put('contentDocumentId', links[0].ContentDocumentId);
+             result.put('title', links[0].ContentDocument.Title);
+             return result;
+         }
+ 
+         // Job finished without a file: read the error logged by DocuSignPackDownloadJob
+         String action = DocuSignPackDownloadJob.ERROR_ACTION_PREFIX + jobId;
+         List<System_Action__c> errors = [
+             SELECT Response_Body__c FROM System_Action__c
+             WHERE Case__c = :recordId AND Action__c = :action
+             ORDER BY CreatedDate DESC LIMIT 1
+         ];
+         result.put('status', 'Failed');
+         result.put('message', errors.isEmpty() ? 'The documents could not be downloaded.' : errors[0].Response_Body__c);
+         return result;
+    }
+ 
+
+    private static AuraHandledException newAuraException(String message) {
+        AuraHandledException e = new AuraHandledException(message);
+        e.setMessage(message);
+        return e;
+    }
+    //CH06: END
 
     //////////////////////////////////////////////////////////////
 
