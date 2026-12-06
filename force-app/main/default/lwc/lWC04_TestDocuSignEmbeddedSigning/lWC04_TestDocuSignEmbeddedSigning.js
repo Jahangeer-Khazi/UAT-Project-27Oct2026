@@ -24,6 +24,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     @track envelopeId;
     @track processingTime;
     @track resultLabel;
+    @track statusMessage;
     startTime;
 
     isConnected = false;
@@ -36,67 +37,50 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         this.isConnected = false;
     }
 
-   handleClick() {
-        this.loadingSpinner = true;
-        this.envelopeId = null;
-        this.processingTime = null;
-        this.startTime = performance.now(); // Record start time
+    // ---------- Send for Signature (embedded signing session) ----------
+    handleClick() {
+        this.startProcessing();
 
-       sendEnvelope({recordId: this.recordId, channel: this.channel})
-           .then((envelopeId) => {
+        sendEnvelope({ recordId: this.recordId, channel: this.channel })
+            .then((envelopeId) => {
+                if (!envelopeId) {
+                    throw new Error('The DocuSign envelope was not created. Check the System Action logs on the Case.');
+                }
                 this.envelopeId = envelopeId;
+                this.resultLabel = 'Embedded signing session';
                 return getEmbeddedSigningUrl({
                     envId: envelopeId,
                     url: window.location.href
                 });
             })
             .then((signingUrl) => {
-                // Calculate total time taken
-                const endTime = performance.now();
-                this.processingTime = ((endTime - this.startTime) / 1000).toFixed(2);
-                
-                this.loadingSpinner = false;
-                window.open(signingUrl, '_blank').focus();
+                this.stopProcessing();
+                this.openInNewTab(signingUrl, 'DocuSign signing session');
             })
-            .catch((error) => {
-                this.loadingSpinner = false;
-                console.log('Error:');
-                console.log(error);
-            });
-   }
-   handlePreviewClick() {
-    this.loadingSpinner = true;
-    this.envelopeId = null;
-    this.processingTime = null;
-    this.startTime = performance.now(); // Record start time
+            .catch((error) => this.handleError(error));
+    }
 
-   sendEnvelope({recordId: this.recordId, channel: this.channelPreview})
-       .then((envelopeId) => {
-            this.envelopeId = envelopeId;
-            return getRecipientPreviewUrl({
-                envId: envelopeId,
-                url: window.location.href
-            });
-        })
-        .then((previewUrl) => {
-            // Calculate total time taken
-            const endTime = performance.now();
-            this.processingTime = ((endTime - this.startTime) / 1000).toFixed(2);
-            
-            this.loadingSpinner = false;
-            const previewWindow = window.open(previewUrl, '_blank');
-                if(previewWindow) {
-                    previewWindow.focus();
-                }else {
-                    this.showToast('Pop-up blocked', 'Allow pop-ups for Salesforce to open the DocuSign preview.', 'warning');
+    // ---------- Preview Documents (draft, cannot be signed) ----------
+    handlePreviewClick() {
+        this.startProcessing();
+
+        sendEnvelope({ recordId: this.recordId, channel: this.channelPreview })
+            .then((envelopeId) => {
+                if (!envelopeId) {
+                    throw new Error('The DocuSign envelope was not created. Check the System Action logs on the Case.');
                 }
-        })
-        .catch((error) => {
-            this.loadingSpinner = false;
-            const message = (error && error.body && error.body.message) || (error && error.message) || 'Unknown error';
-            console.error('DocuSign preview error:', error);
-            this.showToast('DocuSign error', message, 'error');
-        });
+                this.envelopeId = envelopeId;
+                this.resultLabel = 'Preview (draft, not sent)';
+                return getRecipientPreviewUrl({
+                    envId: envelopeId,
+                    url: window.location.href
+                });
+            })
+            .then((previewUrl) => {
+                this.stopProcessing();
+                this.openInNewTab(previewUrl, 'DocuSign preview');
+            })
+            .catch((error) => this.handleError(error));
     }
 
     // ---------- Send to Customer by Email ----------
@@ -139,6 +123,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
             this.handleError(error);
         }
     }
+
     // ---------- Download Pack (unsigned, with pre-filled values) ----------
     async handleDownloadPack() {
         this.startProcessing();
@@ -189,6 +174,15 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     }
 
     // ---------- helpers ----------
+    openInNewTab(url, description) {
+        const newWindow = window.open(url, '_blank');
+        if (newWindow) {
+            newWindow.focus();
+        } else {
+            this.showToast('Pop-up blocked', `Allow pop-ups for Salesforce to open the ${description}.`, 'warning');
+        }
+    }
+
     get isBusy() {
         return this.loadingSpinner;
     }
@@ -198,20 +192,24 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         this.envelopeId = null;
         this.processingTime = null;
         this.resultLabel = null;
+        this.statusMessage = null;
         this.startTime = performance.now();
     }
 
     stopProcessing() {
         this.processingTime = ((performance.now() - this.startTime) / 1000).toFixed(2);
         this.loadingSpinner = false;
+        this.statusMessage = null;
     }
 
     handleError(error) {
         this.loadingSpinner = false;
+        this.statusMessage = null;
         const message = (error && error.body && error.body.message) || (error && error.message) || 'Unknown error';
         console.error('DocuSign error:', error);
         this.showToast('DocuSign error', message, 'error');
     }
+
     showToast(title, message, variant) {
         this.dispatchEvent(new ShowToastEvent({ title, message, variant }));
     }

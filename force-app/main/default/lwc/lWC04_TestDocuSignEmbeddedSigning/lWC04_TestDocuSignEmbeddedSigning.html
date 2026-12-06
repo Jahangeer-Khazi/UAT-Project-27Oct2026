@@ -1,55 +1,54 @@
 <template>
     <lightning-card title="DocuSign Embedded Signing">
         <div class="slds-p-around_medium">
-            <lightning-button 
-                label="Send for Signature" 
-                variant="brand" 
-                onclick={handleClick}
-                disabled={isBusy}>
-            </lightning-button>
+            <div class="slds-m-bottom_small">
+                <lightning-button
+                    label="Send for Signature"
+                    variant="brand"
+                    onclick={handleClick}
+                    disabled={isBusy}>
+                </lightning-button>
+            </div>
 
-        </br>
-        </br>
+            <div class="slds-m-bottom_small">
+                <lightning-button
+                    label="Preview Documents"
+                    variant="brand"
+                    onclick={handlePreviewClick}
+                    disabled={isBusy}>
+                </lightning-button>
+            </div>
 
-            <lightning-button 
-                label="Preview Documents" 
-                variant="brand" 
-                onclick={handlePreviewClick}
-                disabled={isBusy}>
-            </lightning-button>
-         
-        </br>
-        </br>
+            <div class="slds-m-bottom_small">
+                <lightning-button
+                    label="Send to Customer by Email"
+                    variant="brand"
+                    icon-name="utility:email"
+                    onclick={handleSendEmail}
+                    disabled={isBusy}>
+                </lightning-button>
+            </div>
 
-            <lightning-button
-                class="slds-m-left_small"
-                label="Send to Customer by Email"
-                variant="brand"
-                icon-name="utility:email"
-                onclick={handleSendEmail}
-                disabled={isBusy}>
-            </lightning-button>
+            <div class="slds-m-bottom_small">
+                <lightning-button
+                    label="Download"
+                    variant="brand"
+                    icon-name="utility:download"
+                    onclick={handleDownloadPack}
+                    disabled={isBusy}>
+                </lightning-button>
+            </div>
 
-        </br>
-        </br>
+            <template if:true={statusMessage}>
+                <p class="slds-m-top_small slds-text-color_weak">{statusMessage}</p>
+            </template>
 
-            <lightning-button
-                class="slds-m-left_small"
-                label="Download"
-                variant="brand"
-                icon-name="utility:download"
-                onclick={handleDownloadPack}
-                disabled={isBusy}>
-            </lightning-button>
-            
             <template if:true={loadingSpinner}>
                 <lightning-spinner alternative-text="Loading" size="large"></lightning-spinner>
             </template>
-            
+
             <template if:true={envelopeId}>
                 <div class="slds-m-top_medium">
-                    <!--<p>Envelope ID: <strong>{envelopeId}</strong></p> -->
-                    <!--<p>Time taken: <strong>{processingTime} seconds</strong></p> -->
                     <p><strong>{resultLabel}</strong></p>
                     <p>Envelope ID: <strong>{envelopeId}</strong></p>
                     <template if:true={processingTime}>
