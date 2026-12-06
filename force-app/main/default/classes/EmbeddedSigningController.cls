@@ -2902,6 +2902,77 @@ public without sharing class EmbeddedSigningController {
         return sendEnvelope(recordId, CHANNEL_EMAIL);
     }
 
+    /**
+    * @description  Starts the background download of the UNSIGNED loan pack (all documents with pre-filled values)
+    *               of the Case's latest envelope that is waiting for the customer's signature (Sent or Delivered).
+    *               The PDF is saved to the Case Files by DocuSignPackDownloadJob.
+    * @return       jobId (to poll with getPackDownloadStatus) and envelopeId
+    **/
+    @AuraEnabled
+    public static Map<String, String> startPackDownload(Id recordId) {
+        List<dfsle__EnvelopeStatus__c> envelopes = [
+            SELECT dfsle__DocuSignId__c
+            FROM dfsle__EnvelopeStatus__c
+            WHERE dfsle__SourceId__c = :recordId
+              AND dfsle__Status__c IN ('Sent', 'Delivered')
+            ORDER BY CreatedDate DESC
+            LIMIT 1
+        ];
+        if (envelopes.isEmpty() || String.isBlank(envelopes[0].dfsle__DocuSignId__c)) {
+            throw newAuraException('There is no DocuSign envelope waiting for the customer\'s signature on this Case. Use "Send to Customer by Email" first.');
+        }
+        String envelopeId = envelopes[0].dfsle__DocuSignId__c;
+        Id jobId = System.enqueueJob(new DocuSignPackDownloadJob(recordId, envelopeId));
+        return new Map<String, String>{ 'jobId' => jobId, 'envelopeId' => envelopeId };
+    }
+
+    /**
+    * @description  Status of a pack download started with startPackDownload.
+    * @return       status = Processing | Ready | Failed; contentDocumentId + title when Ready; message when Failed
+    **/
+    @AuraEnabled
+    public static Map<String, Object> getPackDownloadStatus(Id jobId, Id recordId) {
+        AsyncApexJob job = [SELECT Status, ExtendedStatus, CreatedDate FROM AsyncApexJob WHERE Id = :jobId LIMIT 1];
+        Map<String, Object> result = new Map<String, Object>{ 'status' => 'Processing' };
+
+        if (job.Status == 'Failed' || job.Status == 'Aborted') {
+            result.put('status', 'Failed');
+            result.put('message', String.isNotBlank(job.ExtendedStatus) ? job.ExtendedStatus : 'The download job ' + job.Status.toLowerCase() + '.');
+            return result;
+        }
+        if (job.Status != 'Completed') {
+            return result;
+        }
+
+        String titleFilter = DocuSignPackDownloadJob.FILE_TITLE_PREFIX + '%';
+        List<ContentDocumentLink> links = [
+            SELECT ContentDocumentId, ContentDocument.Title
+            FROM ContentDocumentLink
+            WHERE LinkedEntityId = :recordId
+              AND ContentDocument.Title LIKE :titleFilter
+              AND ContentDocument.CreatedDate >= :job.CreatedDate
+            ORDER BY SystemModstamp DESC
+            LIMIT 1
+        ];
+        if (!links.isEmpty()) {
+            result.put('status', 'Ready');
+            result.put('contentDocumentId', links[0].ContentDocumentId);
+            result.put('title', links[0].ContentDocument.Title);
+            return result;
+        }
+
+        // Job finished without a file: read the error logged by DocuSignPackDownloadJob
+        String action = DocuSignPackDownloadJob.ERROR_ACTION_PREFIX + jobId;
+        List<System_Action__c> errors = [
+            SELECT Response_Body__c FROM System_Action__c
+            WHERE Case__c = :recordId AND Action__c = :action
+            ORDER BY CreatedDate DESC LIMIT 1
+        ];
+        result.put('status', 'Failed');
+        result.put('message', errors.isEmpty() ? 'The documents could not be downloaded.' : errors[0].Response_Body__c);
+        return result;
+    }
+
     private static AuraHandledException newAuraException(String message) {
         AuraHandledException e = new AuraHandledException(message);
         e.setMessage(message);

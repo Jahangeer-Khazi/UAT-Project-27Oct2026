@@ -17,6 +17,19 @@
                 disabled={isBusy}>
             </lightning-button>
 
+            <lightning-button
+                class="slds-m-left_small"
+                label="Download Pack"
+                variant="neutral"
+                icon-name="utility:download"
+                onclick={handleDownloadPack}
+                disabled={isBusy}>
+            </lightning-button>
+
+            <template if:true={statusMessage}>
+                <p class="slds-m-top_small slds-text-color_weak">{statusMessage}</p>
+            </template>
+
             <template if:true={loadingSpinner}>
                 <lightning-spinner alternative-text="Loading" size="large"></lightning-spinner>
             </template>

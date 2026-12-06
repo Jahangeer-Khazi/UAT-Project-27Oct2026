@@ -1,12 +1,18 @@
 import { LightningElement, api, track } from 'lwc';
+import { NavigationMixin } from 'lightning/navigation';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import LightningConfirm from 'lightning/confirm';
 import sendEnvelope from '@salesforce/apex/EmbeddedSigningController.sendEnvelope';
 import getRecipientPreviewUrl from '@salesforce/apex/EmbeddedSigningController.getRecipientPreviewUrl';
 import getCustomerEmailDetails from '@salesforce/apex/EmbeddedSigningController.getCustomerEmailDetails';
 import sendEnvelopeToCustomerEmail from '@salesforce/apex/EmbeddedSigningController.sendEnvelopeToCustomerEmail';
+import startPackDownload from '@salesforce/apex/EmbeddedSigningController.startPackDownload';
+import getPackDownloadStatus from '@salesforce/apex/EmbeddedSigningController.getPackDownloadStatus';
 
-export default class LWC04_TestDocuSignEmbeddedSigning extends LightningElement {
+const POLL_INTERVAL_MS = 3000;
+const POLL_MAX_ATTEMPTS = 60; // about 3 minutes
+
+export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(LightningElement) {
 
     // 'Preview' = the envelope is saved as a DocuSign DRAFT (never sent) and opened in the
     // recipient preview, so the loan team can review the documents but cannot sign them.
@@ -17,7 +23,18 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends LightningElement 
     @track envelopeId;
     @track processingTime;
     @track resultLabel;
+    @track statusMessage;
     startTime;
+    isConnected = false;
+
+    connectedCallback() {
+        this.isConnected = true;
+    }
+
+    disconnectedCallback() {
+        // stops any pack-download polling when the user leaves the page
+        this.isConnected = false;
+    }
 
     // ---------- Preview Documents ----------
     handleClick() {
@@ -88,6 +105,55 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends LightningElement 
         }
     }
 
+    // ---------- Download Pack (unsigned, with pre-filled values) ----------
+    async handleDownloadPack() {
+        this.startProcessing();
+        this.statusMessage = 'Preparing documents... this can take up to a minute.';
+        try {
+            const started = await startPackDownload({ recordId: this.recordId });
+            this.envelopeId = started.envelopeId;
+            this.resultLabel = 'Unsigned loan pack';
+
+            const result = await this.waitForPack(started.jobId);
+            this.stopProcessing();
+            this.downloadFile(result.contentDocumentId);
+            this.showToast('Documents ready', `${result.title} is downloading and has been saved to the Case Files.`, 'success');
+        } catch (error) {
+            this.handleError(error);
+        }
+    }
+
+    async waitForPack(jobId) {
+        for (let attempt = 0; attempt < POLL_MAX_ATTEMPTS; attempt++) {
+            if (!this.isConnected) {
+                throw new Error('Download stopped because the page was closed. The file will still be saved to the Case Files.');
+            }
+            // eslint-disable-next-line no-await-in-loop
+            await this.wait(POLL_INTERVAL_MS);
+            // eslint-disable-next-line no-await-in-loop
+            const result = await getPackDownloadStatus({ jobId, recordId: this.recordId });
+            if (result.status === 'Ready') {
+                return result;
+            }
+            if (result.status === 'Failed') {
+                throw new Error(result.message || 'The documents could not be downloaded.');
+            }
+        }
+        throw new Error('The documents are taking longer than expected. When ready, they will appear in the Case Files.');
+    }
+
+    wait(ms) {
+        // eslint-disable-next-line @lwc/lwc/no-async-operation
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    downloadFile(contentDocumentId) {
+        this[NavigationMixin.Navigate]({
+            type: 'standard__webPage',
+            attributes: { url: `/sfc/servlet.shepherd/document/download/${contentDocumentId}` }
+        }, false);
+    }
+
     // ---------- helpers ----------
     get isBusy() {
         return this.loadingSpinner;
@@ -98,16 +164,19 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends LightningElement 
         this.envelopeId = null;
         this.processingTime = null;
         this.resultLabel = null;
+        this.statusMessage = null;
         this.startTime = performance.now();
     }
 
     stopProcessing() {
         this.processingTime = ((performance.now() - this.startTime) / 1000).toFixed(2);
         this.loadingSpinner = false;
+        this.statusMessage = null;
     }
 
     handleError(error) {
         this.loadingSpinner = false;
+        this.statusMessage = null;
         const message = (error && error.body && error.body.message) || (error && error.message) || 'Unknown error';
         console.error('DocuSign error:', error);
         this.showToast('DocuSign error', message, 'error');
