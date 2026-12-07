@@ -131,7 +131,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         try {
             const started = await startPackDownload({ recordId: this.recordId });
             this.envelopeId = started.envelopeId;
-            this.resultLabel = 'Unsigned loan pack';
+            //this.resultLabel = 'Unsigned loan pack';
 
             const result = await this.waitForPack(started.jobId);
             this.stopProcessing();

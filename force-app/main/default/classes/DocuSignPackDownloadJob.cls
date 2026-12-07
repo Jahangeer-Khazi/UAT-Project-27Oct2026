@@ -9,7 +9,7 @@
  */
 public without sharing class DocuSignPackDownloadJob implements Queueable, Database.AllowsCallouts {
 
-    public static final String FILE_TITLE_PREFIX   = 'UNSIGNED Loan Pack - ';
+    public static final String FILE_TITLE_PREFIX   = 'Downloaded Complete Loan Pdf - ';
     public static final String ERROR_ACTION_PREFIX = 'DocuSign Pack Download ';
 
     private final Id caseId;
@@ -36,7 +36,7 @@ public without sharing class DocuSignPackDownloadJob implements Queueable, Datab
                 throw new PackDownloadException('DocuSign returned ' + res.getStatusCode() + ': ' + res.getBody());
             }
 
-            String title = FILE_TITLE_PREFIX + envelopeId + ' - ' + Datetime.now().format('yyyy-MM-dd HH-mm');
+            String title = FILE_TITLE_PREFIX + envelopeId + ' - ' + Datetime.now().format('yyyy-MM-dd HH-mm-ss');
             insert new ContentVersion(
                 Title                  = title,
                 PathOnClient           = title + '.pdf',

@@ -2923,7 +2923,7 @@ public without sharing class EmbeddedSigningController {
              SELECT dfsle__DocuSignId__c
              FROM dfsle__EnvelopeStatus__c
              WHERE dfsle__SourceId__c = :recordId
-               AND dfsle__Status__c IN ('Sent', 'Delivered')
+               AND dfsle__Status__c IN ('Sent', 'Delivered', 'Completed')
              ORDER BY CreatedDate DESC
              LIMIT 1
          ];
