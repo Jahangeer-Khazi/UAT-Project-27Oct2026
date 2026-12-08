@@ -37,7 +37,7 @@ private class DocuSignPackDownloadJobTest {
     }
 
     @isTest
-    static void jobSavesPackToUserLibraryNotCase() {
+    static void jobSavesPackToCaseFiles() {
         Case c = getCase();
         Test.setMock(HttpCalloutMock.class, new DocuSignPdfMock(200));
 
@@ -45,14 +45,11 @@ private class DocuSignPackDownloadJobTest {
         Id jobId = System.enqueueJob(new DocuSignPackDownloadJob(c.Id, ENVELOPE_ID));
         Test.stopTest();
 
-        System.assertEquals(0, [SELECT COUNT() FROM ContentDocumentLink WHERE LinkedEntityId = :c.Id],
-            'The pack must not be attached to the Case');
-        List<ContentVersion> versions = [SELECT Title, CreatedById FROM ContentVersion
-                                         WHERE Title LIKE :(DocuSignPackDownloadJob.FILE_TITLE_PREFIX + ENVELOPE_ID + '%')];
-        System.assertEquals(1, versions.size(), 'The pack should be saved to the user\'s library');
-        System.assertEquals(UserInfo.getUserId(), versions[0].CreatedById);
+        List<ContentDocumentLink> links = [SELECT ContentDocument.Title FROM ContentDocumentLink WHERE LinkedEntityId = :c.Id];
+        System.assertEquals(1, links.size(), 'The pack should be saved to the Case Files');
+        System.assert(links[0].ContentDocument.Title.startsWith(DocuSignPackDownloadJob.FILE_TITLE_PREFIX + ENVELOPE_ID));
 
-        Map<String, Object> status = EmbeddedSigningController.getPackDownloadStatus(jobId, c.Id, ENVELOPE_ID);
+        Map<String, Object> status = EmbeddedSigningController.getPackDownloadStatus(jobId, c.Id);
         System.assertEquals('Ready', status.get('status'));
         System.assertNotEquals(null, status.get('contentDocumentId'));
     }
@@ -66,9 +63,8 @@ private class DocuSignPackDownloadJobTest {
         Id jobId = System.enqueueJob(new DocuSignPackDownloadJob(c.Id, ENVELOPE_ID));
         Test.stopTest();
 
-        System.assertEquals(0, [SELECT COUNT() FROM ContentVersion
-                                WHERE Title LIKE :(DocuSignPackDownloadJob.FILE_TITLE_PREFIX + '%')]);
-        Map<String, Object> status = EmbeddedSigningController.getPackDownloadStatus(jobId, c.Id, ENVELOPE_ID);
+        System.assertEquals(0, [SELECT COUNT() FROM ContentDocumentLink WHERE LinkedEntityId = :c.Id]);
+        Map<String, Object> status = EmbeddedSigningController.getPackDownloadStatus(jobId, c.Id);
         System.assertEquals('Failed', status.get('status'));
         System.assert(String.valueOf(status.get('message')).contains('401'), String.valueOf(status.get('message')));
     }

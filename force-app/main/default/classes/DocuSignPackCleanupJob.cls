@@ -1,12 +1,14 @@
 /**
- * @description  Deletes ONE downloaded DocuSign loan pack file, CLEANUP_DELAY_MINUTES minutes after
- *               DocuSignPackDownloadJob created it (the LWC has downloaded it to the user's computer by then).
+ * @description  Deletes ONE downloaded DocuSign loan pack file from the Case Files, CLEANUP_DELAY_MINUTES minutes
+ *               after DocuSignPackDownloadJob created it (the LWC has downloaded it to the user's computer by then).
  *               Safety: the file is deleted only when ALL of these are true, otherwise nothing is deleted:
  *                 1. it is the exact ContentDocument Id passed in (no search by name, no bulk delete);
  *                 2. its title starts with DocuSignPackDownloadJob.FILE_TITLE_PREFIX ("Downloaded Complete Loan Pdf - ");
  *                 3. it is a PDF;
- *                 4. it is not attached to any record (Case, Content__c, ...) - only to users' libraries,
- *                    so a file someone has since attached to a record is kept.
+ *                 4. it is attached to the Case it was downloaded for, and only to that Case (and users' libraries); if someone
+ *                    has also attached it to another record (another Case, Content__c, ...), it is kept.
+ *               Other files on the Case (signed documents, Manager's Cheques, CertificateOfCompletion,
+ *               other loan packs) are never touched.
  *               The deleted file goes to the Recycle Bin (restorable for 15 days).
  */
 public without sharing class DocuSignPackCleanupJob implements Queueable {
@@ -23,7 +25,7 @@ public without sharing class DocuSignPackCleanupJob implements Queueable {
 
     public void execute(QueueableContext context) {
         try {
-            if (isDownloadedPack(contentDocumentId)) {
+            if (isDownloadedPack(contentDocumentId, caseId)) {
                 delete new ContentDocument(Id = contentDocumentId);
             }
         } catch (Exception e) {
@@ -35,8 +37,8 @@ public without sharing class DocuSignPackCleanupJob implements Queueable {
      * @description  True only when the file is a downloaded loan pack that is safe to delete (see class header).
      **/
     @TestVisible
-    private static Boolean isDownloadedPack(Id docId) {
-        if (docId == null) {
+    private static Boolean isDownloadedPack(Id docId, Id caseId) {
+        if (docId == null || caseId == null) {
             return false;
         }
         String titleFilter = DocuSignPackDownloadJob.FILE_TITLE_PREFIX + '%';
@@ -51,12 +53,15 @@ public without sharing class DocuSignPackCleanupJob implements Queueable {
         if (docs.isEmpty()) {
             return false; // already deleted, renamed, or not a loan pack: leave it alone
         }
+        Boolean linkedToCase = false;
         for (ContentDocumentLink link : [SELECT LinkedEntityId FROM ContentDocumentLink WHERE ContentDocumentId = :docId]) {
-            if (link.LinkedEntityId.getSObjectType() != User.SObjectType) {
-                return false; // attached to a record: keep it
+            if (link.LinkedEntityId == caseId) {
+                linkedToCase = true;
+            } else if (link.LinkedEntityId.getSObjectType() != User.SObjectType) {
+                return false; // also attached to another record: keep it
             }
         }
-        return true;
+        return linkedToCase; // not on this Case: leave it alone
     }
 
     private void logError(Id jobId, String message) {

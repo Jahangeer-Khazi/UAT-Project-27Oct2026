@@ -20,16 +20,18 @@ private class DocuSignPackCleanupJobTest {
         return [SELECT Id FROM Case LIMIT 1];
     }
 
-    // Creates a file the same way DocuSignPackDownloadJob does (user library), or attached to a record.
+    private static Account getAccount() {
+        return [SELECT Id FROM Account LIMIT 1];
+    }
+
+    // Creates a file the same way DocuSignPackDownloadJob does (attached to the Case), or attached elsewhere.
     private static Id createFile(String title, String extension, Id attachTo) {
         ContentVersion cv = new ContentVersion(
-            Title        = title,
-            PathOnClient = title + '.' + extension,
-            VersionData  = Blob.valueOf('%PDF-1.4 test')
+            Title                  = title,
+            PathOnClient           = title + '.' + extension,
+            VersionData            = Blob.valueOf('%PDF-1.4 test'),
+            FirstPublishLocationId = attachTo
         );
-        if (attachTo != null) {
-            cv.FirstPublishLocationId = attachTo;
-        }
         insert cv;
         return [SELECT ContentDocumentId FROM ContentVersion WHERE Id = :cv.Id].ContentDocumentId;
     }
@@ -44,45 +46,62 @@ private class DocuSignPackCleanupJobTest {
         Test.stopTest();
     }
 
+    private static String packTitle(String suffix) {
+        return DocuSignPackDownloadJob.FILE_TITLE_PREFIX + ENVELOPE_ID + ' - ' + suffix;
+    }
+
     @isTest
-    static void deletesTheDownloadedPack() {
-        Id docId = createFile(DocuSignPackDownloadJob.FILE_TITLE_PREFIX + ENVELOPE_ID + ' - 2026-12-08 10-00-00', 'pdf', null);
+    static void deletesTheDownloadedPackFromTheCase() {
+        Id docId = createFile(packTitle('2026-12-08 10-00-00'), 'pdf', getCase().Id);
         runCleanup(docId);
         System.assertEquals(0, countDocs(docId), 'The downloaded pack should be deleted');
     }
 
     @isTest
+    static void keepsOtherCaseFiles() {
+        Id caseId  = getCase().Id;
+        Id packId  = createFile(packTitle('1'), 'pdf', caseId);
+        Id otherPack = createFile(packTitle('2'), 'pdf', caseId);
+        Id chequeId  = createFile('BH2310061-ila_buraq_Manager\'s_Cheque', 'pdf', caseId);
+        runCleanup(packId);
+        System.assertEquals(0, countDocs(packId), 'The given pack should be deleted');
+        System.assertEquals(1, countDocs(otherPack), 'Another pack on the Case must not be deleted');
+        System.assertEquals(1, countDocs(chequeId), 'Other Case files must not be deleted');
+        System.assertEquals(2, [SELECT COUNT() FROM ContentDocumentLink WHERE LinkedEntityId = :caseId]);
+    }
+
+    @isTest
     static void keepsFileWithAnotherTitle() {
-        Id docId = createFile('BH2310061-ila_buraq_Manager\'s_Cheque', 'pdf', null);
+        Id docId = createFile('CertificateOfCompletion_' + ENVELOPE_ID, 'pdf', getCase().Id);
         runCleanup(docId);
         System.assertEquals(1, countDocs(docId), 'Only loan pack files may be deleted');
     }
 
     @isTest
     static void keepsPackThatIsNotPdf() {
-        Id docId = createFile(DocuSignPackDownloadJob.FILE_TITLE_PREFIX + ENVELOPE_ID, 'txt', null);
+        Id docId = createFile(packTitle('1'), 'txt', getCase().Id);
         runCleanup(docId);
         System.assertEquals(1, countDocs(docId), 'Only PDF files may be deleted');
     }
 
     @isTest
-    static void keepsPackAttachedToARecord() {
-        Id docId = createFile(DocuSignPackDownloadJob.FILE_TITLE_PREFIX + ENVELOPE_ID, 'pdf', getCase().Id);
+    static void keepsPackNotOnThisCase() {
+        Id docId = createFile(packTitle('1'), 'pdf', getAccount().Id);
         runCleanup(docId);
-        System.assertEquals(1, countDocs(docId), 'A pack attached to a record (e.g. the Case) must be kept');
+        System.assertEquals(1, countDocs(docId), 'A pack that is not on this Case must be kept');
     }
 
     @isTest
-    static void otherFilesAreNotTouched() {
-        Id packId  = createFile(DocuSignPackDownloadJob.FILE_TITLE_PREFIX + ENVELOPE_ID + ' - 1', 'pdf', null);
-        Id otherId = createFile(DocuSignPackDownloadJob.FILE_TITLE_PREFIX + ENVELOPE_ID + ' - 2', 'pdf', null);
-        runCleanup(packId);
-        System.assertEquals(0, countDocs(packId), 'The given pack should be deleted');
-        System.assertEquals(1, countDocs(otherId), 'Another pack with the same prefix must not be deleted');
+    static void keepsPackAlsoAttachedToAnotherRecord() {
+        Id docId = createFile(packTitle('1'), 'pdf', getCase().Id);
+        insert new ContentDocumentLink(ContentDocumentId = docId, LinkedEntityId = getAccount().Id, ShareType = 'V');
+        runCleanup(docId);
+        System.assertEquals(1, countDocs(docId), 'A pack also attached to another record must be kept');
     }
 
     @isTest
-    static void nullIdDeletesNothing() {
-        System.assertEquals(false, DocuSignPackCleanupJob.isDownloadedPack(null));
+    static void nullIdsDeleteNothing() {
+        System.assertEquals(false, DocuSignPackCleanupJob.isDownloadedPack(null, getCase().Id));
+        System.assertEquals(false, DocuSignPackCleanupJob.isDownloadedPack(null, null));
     }
 }

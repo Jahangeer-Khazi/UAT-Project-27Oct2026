@@ -1,9 +1,8 @@
 /**
- * @description  Downloads the combined PDF of a DocuSign envelope (all documents with the pre-filled values)
- *               and saves it as a file in the PRIVATE Files library of the user who clicked Download
- *               (it is NOT attached to the Case, so it does not appear in the Case Files / "Docusign Documents" tab).
- *               The LWC then downloads it to the user's computer, and DocuSignPackCleanupJob deletes this one file
- *               CLEANUP_DELAY_MINUTES minutes later.
+ * @description  Downloads the combined PDF of a SENT DocuSign envelope (all documents with the pre-filled values)
+ *               and saves it to the Case Files as an UNSIGNED loan pack.
+ *               The LWC downloads it to the user's computer, and DocuSignPackCleanupJob deletes this one file from
+ *               the Case CLEANUP_DELAY_MINUTES minutes later.
  *               Runs as a Queueable because the pack can be larger than the synchronous callout response limit (6 MB);
  *               asynchronous Apex allows a 12 MB callout response.
  *               Started from EmbeddedSigningController.startPackDownload (LWC lWC04_TestDocuSignEmbeddedSigning).
@@ -42,17 +41,17 @@ public without sharing class DocuSignPackDownloadJob implements Queueable, Datab
             }
 
             String title = FILE_TITLE_PREFIX + envelopeId + ' - ' + Datetime.now().format('yyyy-MM-dd HH-mm-ss');
-            // No FirstPublishLocationId: the file goes to the running user's private library, not to the Case.
             ContentVersion cv = new ContentVersion(
-                Title        = title,
-                PathOnClient = title + '.pdf',
-                VersionData  = res.getBodyAsBlob(),
-                Description  = 'DocuSign loan pack (envelope ' + envelopeId + '), downloaded by job ' + jobId
-                             + '. Deleted automatically after ' + CLEANUP_DELAY_MINUTES + ' minutes.'
+                Title                  = title,
+                PathOnClient           = title + '.pdf',
+                VersionData            = res.getBodyAsBlob(),
+                FirstPublishLocationId = caseId,
+                Description            = 'Unsigned DocuSign loan pack (envelope ' + envelopeId + '), downloaded by job ' + jobId
+                                       + '. Deleted automatically after ' + CLEANUP_DELAY_MINUTES + ' minutes.'
             );
             insert cv;
 
-            // Schedule the deletion of THIS file only (by its ContentDocumentId).
+            // Schedule the deletion of THIS file only (by its ContentDocumentId), CLEANUP_DELAY_MINUTES after download.
             // Chained Queueables cannot run in Apex tests, so the scheduling is skipped there.
             Id contentDocumentId = [SELECT ContentDocumentId FROM ContentVersion WHERE Id = :cv.Id].ContentDocumentId;
             if (!Test.isRunningTest()) {
