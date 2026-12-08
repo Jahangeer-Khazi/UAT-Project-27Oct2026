@@ -133,24 +133,24 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
             this.envelopeId = started.envelopeId;
             //this.resultLabel = 'Unsigned loan pack';
 
-            const result = await this.waitForPack(started.jobId);
+            const result = await this.waitForPack(started.jobId, started.envelopeId);
             this.stopProcessing();
             this.downloadFile(result.contentDocumentId);
-            this.showToast('Documents ready', `${result.title} is downloading and has been saved to the Case Files.`, 'success');
+            this.showToast('Documents ready', `${result.title} is downloading to your computer. The copy in Salesforce is deleted automatically after 5 minutes.`, 'success');
         } catch (error) {
             this.handleError(error);
         }
     }
 
-    async waitForPack(jobId) {
+    async waitForPack(jobId, envelopeId) {
         for (let attempt = 0; attempt < POLL_MAX_ATTEMPTS; attempt++) {
             if (!this.isConnected) {
-                throw new Error('Download stopped because the page was closed. The file will still be saved to the Case Files.');
+                throw new Error('Download stopped because the page was closed. Please click Download again.');
             }
             // eslint-disable-next-line no-await-in-loop
             await this.wait(POLL_INTERVAL_MS);
             // eslint-disable-next-line no-await-in-loop
-            const result = await getPackDownloadStatus({ jobId, recordId: this.recordId });
+            const result = await getPackDownloadStatus({ jobId, recordId: this.recordId, envelopeId });
             if (result.status === 'Ready') {
                 return result;
             }
@@ -158,7 +158,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
                 throw new Error(result.message || 'The documents could not be downloaded.');
             }
         }
-        throw new Error('The documents are taking longer than expected. When ready, they will appear in the Case Files.');
+        throw new Error('The documents are taking longer than expected. Please wait a minute and click Download again.');
     }
 
     wait(ms) {

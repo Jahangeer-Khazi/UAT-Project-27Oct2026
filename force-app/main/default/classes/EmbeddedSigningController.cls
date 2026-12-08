@@ -2914,7 +2914,8 @@ public without sharing class EmbeddedSigningController {
     /**
      * @description  Starts the background download of the UNSIGNED loan pack (all documents with pre-filled values)
      *               of the Case's latest envelope that is waiting for the customer's signature (Sent or Delivered).
-     *               The PDF is saved to the Case Files by DocuSignPackDownloadJob.
+     *               The PDF is saved by DocuSignPackDownloadJob to the clicking user's private Files library (not the Case)
+     *               and deleted automatically by DocuSignPackCleanupJob a few minutes later.
      * @return       jobId (to poll with getPackDownloadStatus) and envelopeId
      **/
      @AuraEnabled
@@ -2940,7 +2941,7 @@ public without sharing class EmbeddedSigningController {
      * @return       status = Processing | Ready | Failed; contentDocumentId + title when Ready; message when Failed
      **/
      @AuraEnabled
-     public static Map<String, Object> getPackDownloadStatus(Id jobId, Id recordId) {
+     public static Map<String, Object> getPackDownloadStatus(Id jobId, Id recordId, String envelopeId) {
          AsyncApexJob job = [SELECT Status, ExtendedStatus, CreatedDate FROM AsyncApexJob WHERE Id = :jobId LIMIT 1];
          Map<String, Object> result = new Map<String, Object>{ 'status' => 'Processing' };
  
@@ -2953,20 +2954,23 @@ public without sharing class EmbeddedSigningController {
              return result;
          }
  
-         String titleFilter = DocuSignPackDownloadJob.FILE_TITLE_PREFIX + '%';
-         List<ContentDocumentLink> links = [
-             SELECT ContentDocumentId, ContentDocument.Title
-             FROM ContentDocumentLink
-             WHERE LinkedEntityId = :recordId
-               AND ContentDocument.Title LIKE :titleFilter
-               AND ContentDocument.CreatedDate >= :job.CreatedDate
-             ORDER BY SystemModstamp DESC
+         // The file is not on the Case: it is in the private library of the user who started the job
+         // (the job runs as that user), so look it up by title (prefix + envelope), creator and time.
+         String titleFilter = DocuSignPackDownloadJob.FILE_TITLE_PREFIX + envelopeId + ' - %';
+         List<ContentVersion> versions = [
+             SELECT ContentDocumentId, Title
+             FROM ContentVersion
+             WHERE Title LIKE :titleFilter
+               AND CreatedById = :UserInfo.getUserId()
+               AND CreatedDate >= :job.CreatedDate
+               AND IsLatest = true
+             ORDER BY CreatedDate DESC
              LIMIT 1
          ];
-         if (!links.isEmpty()) {
+         if (!versions.isEmpty()) {
              result.put('status', 'Ready');
-             result.put('contentDocumentId', links[0].ContentDocumentId);
-             result.put('title', links[0].ContentDocument.Title);
+             result.put('contentDocumentId', versions[0].ContentDocumentId);
+             result.put('title', versions[0].Title);
              return result;
          }
  
