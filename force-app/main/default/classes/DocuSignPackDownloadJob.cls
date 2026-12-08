@@ -14,7 +14,7 @@ public without sharing class DocuSignPackDownloadJob implements Queueable, Datab
     public static final String FILE_TITLE_PREFIX   = 'Downloaded Complete Loan Pdf - ';
     public static final String ERROR_ACTION_PREFIX = 'DocuSign Pack Download ';
     // The downloaded file is deleted this many minutes after it is created (0-10 allowed by System.enqueueJob).
-    public static final Integer CLEANUP_DELAY_MINUTES = 2;
+    public static final Integer CLEANUP_DELAY_MINUTES = 1;
 
     private final Id caseId;
     private final String envelopeId;
