@@ -1103,6 +1103,7 @@ public without sharing class EmbeddedSigningController {
             //if(profileName == 'Restricted System Admin' && Loans_DocusigManualTriggerCRMAdmin == 'true') {
             if(UserInfo.getUserId() == '0053N000006tZMjQAM' || UserInfo.getUserId() == '0051t000003EWO5AAO' || UserInfo.getUserId() == '0053N000006tZLMQA2'){
                 myRecipient = dfsle.Recipient.newEmbeddedSigner().withRole('Contact').withTabs(tabList);
+                //myRecipient = dfsle.Recipient.newEmbeddedSigner().withTabs(tabList);
             } else {
                 myRecipient = dfsle.Recipient.newEmbeddedSigner(cItem.Account.Name, cItem.Account.PersonEmail, cItem.ContactId).withRole('Contact').withTabs(tabList);
             }
@@ -2923,7 +2924,7 @@ public without sharing class EmbeddedSigningController {
              SELECT dfsle__DocuSignId__c
              FROM dfsle__EnvelopeStatus__c
              WHERE dfsle__SourceId__c = :recordId
-               AND dfsle__Status__c IN ('Sent', 'Delivered', 'Completed')
+               AND dfsle__Status__c IN ('Sent', 'Delivered', 'Completed') //Sent, Delivered, Signed, Completed, or Declined
              ORDER BY CreatedDate DESC
              LIMIT 1
          ];
