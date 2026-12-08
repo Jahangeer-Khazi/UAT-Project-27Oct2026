@@ -1,6 +1,8 @@
 /**
  * @description  Downloads the combined PDF of a SENT DocuSign envelope (all documents with the pre-filled values)
  *               and saves it to the Case Files as an UNSIGNED loan pack.
+ *               The LWC downloads it to the user's computer, and DocuSignPackCleanupJob deletes this one file from
+ *               the Case CLEANUP_DELAY_MINUTES minutes later.
  *               Runs as a Queueable because the pack can be larger than the synchronous callout response limit (6 MB);
  *               asynchronous Apex allows a 12 MB callout response.
  *               Started from EmbeddedSigningController.startPackDownload (LWC lWC04_TestDocuSignEmbeddedSigning).
@@ -11,6 +13,8 @@ public without sharing class DocuSignPackDownloadJob implements Queueable, Datab
 
     public static final String FILE_TITLE_PREFIX   = 'Downloaded Complete Loan Pdf - ';
     public static final String ERROR_ACTION_PREFIX = 'DocuSign Pack Download ';
+    // The downloaded file is deleted this many minutes after it is created (0-10 allowed by System.enqueueJob).
+    public static final Integer CLEANUP_DELAY_MINUTES = 1;
 
     private final Id caseId;
     private final String envelopeId;
@@ -37,13 +41,22 @@ public without sharing class DocuSignPackDownloadJob implements Queueable, Datab
             }
 
             String title = FILE_TITLE_PREFIX + envelopeId + ' - ' + Datetime.now().format('yyyy-MM-dd HH-mm-ss');
-            insert new ContentVersion(
+            ContentVersion cv = new ContentVersion(
                 Title                  = title,
                 PathOnClient           = title + '.pdf',
                 VersionData            = res.getBodyAsBlob(),
                 FirstPublishLocationId = caseId,
                 Description            = 'Unsigned DocuSign loan pack (envelope ' + envelopeId + '), downloaded by job ' + jobId
+                                       + '. Deleted automatically after ' + CLEANUP_DELAY_MINUTES + ' minutes.'
             );
+            insert cv;
+
+            // Schedule the deletion of THIS file only (by its ContentDocumentId), CLEANUP_DELAY_MINUTES after download.
+            // Chained Queueables cannot run in Apex tests, so the scheduling is skipped there.
+            Id contentDocumentId = [SELECT ContentDocumentId FROM ContentVersion WHERE Id = :cv.Id].ContentDocumentId;
+            if (!Test.isRunningTest()) {
+                System.enqueueJob(new DocuSignPackCleanupJob(contentDocumentId, caseId), CLEANUP_DELAY_MINUTES);
+            }
         } catch (Exception e) {
             // Log the failure on the Case; the LWC reads this record (by Action__c) to show the error message.
             Case c = [SELECT Id, Customer_CIF__c, AccountId, Type FROM Case WHERE Id = :caseId LIMIT 1];
