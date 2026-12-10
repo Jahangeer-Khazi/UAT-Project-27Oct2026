@@ -1,12 +1,16 @@
 /**
- * @description  Deletes ONE downloaded DocuSign loan pack file from the Case Files, CLEANUP_DELAY_MINUTES minutes
- *               after DocuSignPackDownloadJob created it (the LWC has downloaded it to the user's computer by then).
+ * @description  Deletes ONE temporary DocuSign file after a delay:
+ *                 - a loan pack saved to the Case Files by DocuSignPackDownloadJob ("Download"), or
+ *                 - a single document saved to the user's private library by DocuSignDocumentViewerController
+ *                   ("View Documents"; created with caseId = null).
  *               Safety: the file is deleted only when ALL of these are true, otherwise nothing is deleted:
  *                 1. it is the exact ContentDocument Id passed in (no search by name, no bulk delete);
- *                 2. its title starts with DocuSignPackDownloadJob.FILE_TITLE_PREFIX ("Downloaded Complete Loan Pdf - ");
+ *                 2. its title starts with DocuSignPackDownloadJob.FILE_TITLE_PREFIX ("Downloaded Complete Loan Pdf - ")
+ *                    or DocuSignDocumentViewerController.FILE_TITLE_PREFIX ("Loan Pack Document - ");
  *                 3. it is a PDF;
- *                 4. it is attached to the Case it was downloaded for, and only to that Case (and users' libraries); if someone
- *                    has also attached it to another record (another Case, Content__c, ...), it is kept.
+ *                 4. with a caseId: it is attached to that Case, and only to that Case (and users' libraries);
+ *                    without a caseId: it is attached to no record at all (users' libraries only).
+ *                    If someone has attached it to another record (another Case, Content__c, ...), it is kept.
  *               Other files on the Case (signed documents, Manager's Cheques, CertificateOfCompletion,
  *               other loan packs) are never touched.
  *               The deleted file goes to the Recycle Bin (restorable for 15 days).
@@ -38,15 +42,18 @@ public without sharing class DocuSignPackCleanupJob implements Queueable {
      **/
     @TestVisible
     private static Boolean isDownloadedPack(Id docId, Id caseId) {
-        if (docId == null || caseId == null) {
+        if (docId == null) {
             return false;
         }
-        String titleFilter = DocuSignPackDownloadJob.FILE_TITLE_PREFIX + '%';
+        List<String> titleFilters = new List<String>{
+            DocuSignPackDownloadJob.FILE_TITLE_PREFIX + '%',
+            DocuSignDocumentViewerController.FILE_TITLE_PREFIX + '%'
+        };
         List<ContentDocument> docs = [
             SELECT Id
             FROM ContentDocument
             WHERE Id = :docId
-              AND Title LIKE :titleFilter
+              AND Title LIKE :titleFilters
               AND FileExtension = 'pdf'
             LIMIT 1
         ];
@@ -55,13 +62,14 @@ public without sharing class DocuSignPackCleanupJob implements Queueable {
         }
         Boolean linkedToCase = false;
         for (ContentDocumentLink link : [SELECT LinkedEntityId FROM ContentDocumentLink WHERE ContentDocumentId = :docId]) {
-            if (link.LinkedEntityId == caseId) {
+            if (caseId != null && link.LinkedEntityId == caseId) {
                 linkedToCase = true;
             } else if (link.LinkedEntityId.getSObjectType() != User.SObjectType) {
-                return false; // also attached to another record: keep it
+                return false; // attached to a(nother) record: keep it
             }
         }
-        return linkedToCase; // not on this Case: leave it alone
+        // With a Case: it must be on that Case. Without a Case: users' libraries only (checked above).
+        return caseId == null ? true : linkedToCase;
     }
 
     private void logError(Id jobId, String message) {

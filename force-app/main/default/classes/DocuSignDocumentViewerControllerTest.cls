@@ -1,0 +1,143 @@
+@isTest
+private class DocuSignDocumentViewerControllerTest {
+
+    private static final String ENVELOPE_ID = '4406245e-ff9f-8709-8102-631ebecf0aa2';
+
+    @testSetup
+    static void makeData() {
+        Id rtId = Schema.SObjectType.Case.getRecordTypeInfosByDeveloperName().get('LoanFinanceServiceRequest').getRecordTypeId();
+        Account acc = (Account) TestDataFactory.createSObject(
+            new Account(CIF__pc = '123456', CustomerStatus__c = null, Subscription_Model__pc = 'ila',
+                        Archived__pc = false, Region_Flag__pc = 'Bahrain'),
+            'TestFactoryDefaults.AccountDefaults', true);
+        acc = [SELECT Id, PersonContactId FROM Account WHERE Id = :acc.Id];
+        Case c = (Case) TestDataFactory.createSObject(
+            new Case(RecordTypeId = rtId, ContactId = acc.PersonContactId, AccountId = acc.Id, Case_Model__c = 'ila'),
+            'TestFactoryDefaults.CaseDefaults', true);
+        insert new dfsle__EnvelopeStatus__c(
+            dfsle__SourceId__c = c.Id,
+            dfsle__Status__c = 'Delivered',
+            dfsle__DocuSignId__c = ENVELOPE_ID
+        );
+    }
+
+    private class DocuSignMock implements HttpCalloutMock {
+        private Integer statusCode;
+        DocuSignMock(Integer statusCode) { this.statusCode = statusCode; }
+        public HttpResponse respond(HttpRequest req) {
+            HttpResponse res = new HttpResponse();
+            res.setStatusCode(statusCode);
+            if (statusCode != 200) {
+                res.setBody('{"errorCode":"ENVELOPE_DOES_NOT_EXIST"}');
+            } else if (req.getEndpoint().endsWith('/documents')) {
+                res.setBody('{"envelopeId":"' + ENVELOPE_ID + '","envelopeDocuments":['
+                    + '{"documentId":"1","name":"Loan Application Form_ila.pdf","type":"content"},'
+                    + '{"documentId":"2","name":"Promissory Note.pdf","type":"content"},'
+                    + '{"documentId":"certificate","name":"Summary","type":"summary"}]}');
+            } else {
+                res.setHeader('Content-Type', 'application/pdf');
+                res.setBodyAsBlob(Blob.valueOf('%PDF-1.4 test document'));
+            }
+            return res;
+        }
+    }
+
+    private static Case getCase() {
+        return [SELECT Id FROM Case LIMIT 1];
+    }
+
+    @isTest
+    static void listsDocumentsWithoutCertificate() {
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
+        Test.startTest();
+        Map<String, Object> result = DocuSignDocumentViewerController.getEnvelopeDocuments(getCase().Id);
+        Test.stopTest();
+
+        System.assertEquals(ENVELOPE_ID, result.get('envelopeId'));
+        System.assertEquals('Delivered', result.get('status'));
+        List<Map<String, Object>> docs = (List<Map<String, Object>>) result.get('documents');
+        System.assertEquals(2, docs.size(), 'The Certificate of Completion must be excluded');
+        System.assertEquals('Loan Application Form_ila', docs[0].get('name'), '.pdf is removed from the name');
+    }
+
+    @isTest
+    static void noSentEnvelopeIsRejected() {
+        delete [SELECT Id FROM dfsle__EnvelopeStatus__c];
+        Boolean thrown = false;
+        try {
+            DocuSignDocumentViewerController.getEnvelopeDocuments(getCase().Id);
+        } catch (AuraHandledException e) {
+            thrown = true;
+        }
+        System.assert(thrown, 'A Case without a sent envelope should be rejected');
+    }
+
+    @isTest
+    static void listErrorFromDocuSignIsReported() {
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(404));
+        Boolean thrown = false;
+        Test.startTest();
+        try {
+            DocuSignDocumentViewerController.getEnvelopeDocuments(getCase().Id);
+        } catch (AuraHandledException e) {
+            thrown = e.getMessage().contains('404');
+        }
+        Test.stopTest();
+        System.assert(thrown, 'The DocuSign error should be shown');
+    }
+
+    @isTest
+    static void savesPrivateFileAndDeletesItLater() {
+        Id caseId = getCase().Id;
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
+
+        Test.startTest();
+        Map<String, String> file = DocuSignDocumentViewerController.getDocumentFile(caseId, ENVELOPE_ID, '1', 'Loan Application Form_ila');
+        Id docId = file.get('contentDocumentId');
+        System.assertEquals(DocuSignDocumentViewerController.FILE_TITLE_PREFIX + 'Loan Application Form_ila', file.get('title'));
+        System.assertEquals(0, [SELECT COUNT() FROM ContentDocumentLink WHERE LinkedEntityId = :caseId],
+            'The document must not be attached to the Case');
+        System.assertEquals(0, [SELECT COUNT() FROM Content__c WHERE Case__c = :caseId],
+            'No Content__c record may be created');
+        Test.stopTest(); // runs the cleanup job
+
+        System.assertEquals(0, [SELECT COUNT() FROM ContentDocument WHERE Id = :docId],
+            'The temporary file should be deleted by the cleanup job');
+    }
+
+    @isTest
+    static void rejectsInvalidDocumentId() {
+        Boolean thrown = false;
+        try {
+            DocuSignDocumentViewerController.getDocumentFile(getCase().Id, ENVELOPE_ID, 'combined', 'All');
+        } catch (AuraHandledException e) {
+            thrown = true;
+        }
+        System.assert(thrown, 'Only numeric document ids are allowed');
+    }
+
+    @isTest
+    static void rejectsEnvelopeOfAnotherCase() {
+        Boolean thrown = false;
+        try {
+            DocuSignDocumentViewerController.getDocumentFile(getCase().Id, 'another-envelope', '1', 'Doc');
+        } catch (AuraHandledException e) {
+            thrown = true;
+        }
+        System.assert(thrown, 'An envelope that is not on this Case must be rejected');
+    }
+
+    @isTest
+    static void documentErrorFromDocuSignIsReported() {
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(500));
+        Boolean thrown = false;
+        Test.startTest();
+        try {
+            DocuSignDocumentViewerController.getDocumentFile(getCase().Id, ENVELOPE_ID, '1', 'Doc');
+        } catch (AuraHandledException e) {
+            thrown = e.getMessage().contains('500');
+        }
+        Test.stopTest();
+        System.assert(thrown, 'The DocuSign error should be shown');
+    }
+}

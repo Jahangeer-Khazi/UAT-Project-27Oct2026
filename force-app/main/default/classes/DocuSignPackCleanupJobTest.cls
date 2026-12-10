@@ -100,6 +100,33 @@ private class DocuSignPackCleanupJobTest {
     }
 
     @isTest
+    static void deletesPrivateViewerFileWithoutCase() {
+        Id docId = createFile(DocuSignDocumentViewerController.FILE_TITLE_PREFIX + 'Loan Application Form_ila', 'pdf', null);
+        Test.startTest();
+        System.enqueueJob(new DocuSignPackCleanupJob(docId, null));
+        Test.stopTest();
+        System.assertEquals(0, countDocs(docId), 'A private View Documents file should be deleted');
+    }
+
+    @isTest
+    static void keepsViewerFileAttachedToARecordWhenNoCase() {
+        Id docId = createFile(DocuSignDocumentViewerController.FILE_TITLE_PREFIX + 'Promissory Note', 'pdf', getCase().Id);
+        Test.startTest();
+        System.enqueueJob(new DocuSignPackCleanupJob(docId, null));
+        Test.stopTest();
+        System.assertEquals(1, countDocs(docId), 'Without a Case, a file attached to any record must be kept');
+    }
+
+    @isTest
+    static void keepsPrivateFileWithAnotherTitleWhenNoCase() {
+        Id docId = createFile('Promissory Note', 'pdf', null);
+        Test.startTest();
+        System.enqueueJob(new DocuSignPackCleanupJob(docId, null));
+        Test.stopTest();
+        System.assertEquals(1, countDocs(docId), 'Only files with a DocuSign temporary prefix may be deleted');
+    }
+
+    @isTest
     static void nullIdsDeleteNothing() {
         System.assertEquals(false, DocuSignPackCleanupJob.isDownloadedPack(null, getCase().Id));
         System.assertEquals(false, DocuSignPackCleanupJob.isDownloadedPack(null, null));

@@ -21,6 +21,16 @@
 
             <div class="slds-m-bottom_small">
                 <lightning-button
+                    label="View Documents"
+                    variant="brand"
+                    icon-name="utility:preview"
+                    onclick={handleViewDocuments}
+                    disabled={isBusy}>
+                </lightning-button>
+            </div>
+
+            <div class="slds-m-bottom_small">
+                <lightning-button
                     label="Send to Customer by Email"
                     variant="brand"
                     icon-name="utility:email"
@@ -45,6 +55,59 @@
 
             <template if:true={loadingSpinner}>
                 <lightning-spinner alternative-text="Loading" size="large"></lightning-spinner>
+            </template>
+
+            <template if:true={showDocuments}>
+                <div class="slds-m-top_medium">
+                    <p class="slds-m-bottom_x-small">
+                        Envelope <strong>{documentsEnvelopeId}</strong> ({documentsStatus})
+                    </p>
+                    <template if:true={hasDocuments}>
+                        <table class="slds-table slds-table_bordered slds-table_cell-buffer">
+                            <thead>
+                                <tr class="slds-line-height_reset">
+                                    <th scope="col" style="width: 3rem;"><span class="slds-assistive-text">Select</span></th>
+                                    <th scope="col"><div class="slds-truncate" title="File name">File name</div></th>
+                                    <th scope="col" style="width: 13rem;"><span class="slds-assistive-text">Actions</span></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template for:each={documentRows} for:item="doc">
+                                    <tr key={doc.documentId}>
+                                        <td>
+                                            <lightning-input
+                                                type="checkbox"
+                                                variant="label-hidden"
+                                                label={doc.name}
+                                                data-id={doc.documentId}
+                                                checked={doc.selected}
+                                                onchange={handleDocumentSelect}>
+                                            </lightning-input>
+                                        </td>
+                                        <td><div class="slds-truncate" title={doc.name}>{doc.name}</div></td>
+                                        <td>
+                                            <lightning-button
+                                                label="Preview"
+                                                icon-name="utility:preview"
+                                                data-id={doc.documentId}
+                                                onclick={handleDocumentPreview}
+                                                disabled={doc.actionsDisabled}
+                                                class="slds-m-right_x-small">
+                                            </lightning-button>
+                                            <lightning-button
+                                                label="Download"
+                                                icon-name="utility:download"
+                                                data-id={doc.documentId}
+                                                onclick={handleDocumentDownload}
+                                                disabled={doc.actionsDisabled}>
+                                            </lightning-button>
+                                        </td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </template>
+                </div>
             </template>
 
             <template if:true={envelopeId}>

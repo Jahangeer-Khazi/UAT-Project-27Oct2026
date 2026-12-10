@@ -9,6 +9,8 @@ import getCustomerEmailDetails from '@salesforce/apex/EmbeddedSigningController.
 import sendEnvelopeToCustomerEmail from '@salesforce/apex/EmbeddedSigningController.sendEnvelopeToCustomerEmail';
 import startPackDownload from '@salesforce/apex/EmbeddedSigningController.startPackDownload';
 import getPackDownloadStatus from '@salesforce/apex/EmbeddedSigningController.getPackDownloadStatus';
+import getEnvelopeDocuments from '@salesforce/apex/DocuSignDocumentViewerController.getEnvelopeDocuments';
+import getDocumentFile from '@salesforce/apex/DocuSignDocumentViewerController.getDocumentFile';
 
 const POLL_INTERVAL_MS = 3000;
 const POLL_MAX_ATTEMPTS = 60; // about 3 minutes
@@ -26,6 +28,12 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     @track resultLabel;
     @track statusMessage;
     startTime;
+
+    // View Documents table
+    @track documents = [];          // [{ documentId, name, selected }]
+    documentsEnvelopeId;
+    documentsStatus;
+    showDocuments = false;
 
     isConnected = false;
     connectedCallback() {
@@ -171,6 +179,88 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
             type: 'standard__webPage',
             attributes: { url: `/sfc/servlet.shepherd/document/download/${contentDocumentId}` }
         }, false);
+    }
+
+    // ---------- View Documents (one row per document of the latest sent envelope) ----------
+    async handleViewDocuments() {
+        this.startProcessing();
+        this.showDocuments = false;
+        this.documents = [];
+        this.statusMessage = 'Loading the documents from DocuSign...';
+        try {
+            const result = await getEnvelopeDocuments({ recordId: this.recordId });
+            this.stopProcessing();
+            this.documentsEnvelopeId = result.envelopeId;
+            this.documentsStatus = result.status;
+            this.documents = (result.documents || []).map((d) => ({ ...d, selected: false }));
+            this.showDocuments = true;
+            if (!this.documents.length) {
+                this.showToast('No documents', 'The DocuSign envelope has no documents.', 'warning');
+            }
+        } catch (error) {
+            this.handleError(error);
+        }
+    }
+
+    get documentRows() {
+        return this.documents.map((d) => ({
+            ...d,
+            actionsDisabled: !d.selected || this.isBusy
+        }));
+    }
+
+    get hasDocuments() {
+        return this.documents.length > 0;
+    }
+
+    handleDocumentSelect(event) {
+        const documentId = event.target.dataset.id;
+        const checked = event.target.checked;
+        this.documents = this.documents.map((d) => (d.documentId === documentId ? { ...d, selected: checked } : d));
+    }
+
+    handleDocumentPreview(event) {
+        this.openDocument(event.target.dataset.id, 'preview');
+    }
+
+    handleDocumentDownload(event) {
+        this.openDocument(event.target.dataset.id, 'download');
+    }
+
+    async openDocument(documentId, mode) {
+        const doc = this.documents.find((d) => d.documentId === documentId);
+        if (!doc || !doc.selected) {
+            this.showToast('Select the document', 'Tick the checkbox of the document first.', 'warning');
+            return;
+        }
+        this.loadingSpinner = true;
+        this.statusMessage = `Getting "${doc.name}" from DocuSign...`;
+        try {
+            const file = await getDocumentFile({
+                recordId: this.recordId,
+                envelopeId: this.documentsEnvelopeId,
+                documentId: doc.documentId,
+                documentName: doc.name
+            });
+            this.loadingSpinner = false;
+            this.statusMessage = null;
+            if (mode === 'preview') {
+                this.previewFile(file.contentDocumentId);
+            } else {
+                this.downloadFile(file.contentDocumentId);
+                this.showToast('Downloading', `${doc.name} is downloading to your computer.`, 'success');
+            }
+        } catch (error) {
+            this.handleError(error);
+        }
+    }
+
+    previewFile(contentDocumentId) {
+        this[NavigationMixin.Navigate]({
+            type: 'standard__namedPage',
+            attributes: { pageName: 'filePreview' },
+            state: { selectedRecordId: contentDocumentId }
+        });
     }
 
     // ---------- helpers ----------
