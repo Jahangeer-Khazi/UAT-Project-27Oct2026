@@ -3,21 +3,21 @@
         <div class="slds-p-around_medium">
             <div class="slds-m-bottom_small">
                 <lightning-button
-                    label="Send for Signature"
+                    label="Generate Documents"
                     variant="brand"
                     onclick={handleClick}
                     disabled={isBusy}>
                 </lightning-button>
             </div>
 
-            <div class="slds-m-bottom_small">
+            <!--<div class="slds-m-bottom_small">
                 <lightning-button
                     label="Preview Documents"
                     variant="brand"
                     onclick={handlePreviewClick}
                     disabled={isBusy}>
                 </lightning-button>
-            </div>
+            </div>-->
 
             <div class="slds-m-bottom_small">
                 <lightning-button
@@ -29,7 +29,7 @@
                 </lightning-button>
             </div>
 
-            <div class="slds-m-bottom_small">
+            <!--<div class="slds-m-bottom_small">
                 <lightning-button
                     label="Download"
                     variant="brand"
@@ -37,7 +37,7 @@
                     onclick={handleDownloadPack}
                     disabled={isBusy}>
                 </lightning-button>
-            </div>
+            </div>-->
 
             <template if:true={statusMessage}>
                 <p class="slds-m-top_small slds-text-color_weak">{statusMessage}</p>
