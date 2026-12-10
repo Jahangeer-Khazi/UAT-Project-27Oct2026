@@ -17,10 +17,13 @@ public without sharing class DocuSignDocumentViewerController {
     // Long enough for the user to read the preview; 0-10 allowed by System.enqueueJob.
     public static final Integer FILE_CLEANUP_DELAY_MINUTES = 10;
     private static final Set<String> SENT_STATUSES = new Set<String>{ 'Sent', 'Delivered', 'Completed' };
+    // DocuSign's document id and our display name for the Certificate of Completion
+    public static final String CERTIFICATE_DOCUMENT_ID = 'certificate';
+    public static final String CERTIFICATE_NAME = 'Certificate of Completion';
 
     /**
      * @description  Documents of the Case's latest sent envelope.
-     * @return       envelopeId, status and documents (documentId, name) - the Certificate of Completion is excluded.
+     * @return       envelopeId, status and documents (documentId, name), including the Certificate of Completion.
      **/
     @AuraEnabled
     public static Map<String, Object> getEnvelopeDocuments(Id recordId) {
@@ -41,13 +44,19 @@ public without sharing class DocuSignDocumentViewerController {
         if (envelopeDocuments != null) {
             for (Object o : envelopeDocuments) {
                 Map<String, Object> d = (Map<String, Object>) o;
-                if ((String) d.get('type') != 'content') {
-                    continue; // 'summary' = Certificate of Completion
+                String type = (String) d.get('type');
+                if (type == 'summary') {
+                    // Certificate of Completion (DocuSign names it "Summary")
+                    documents.add(new Map<String, Object>{
+                        'documentId' => CERTIFICATE_DOCUMENT_ID,
+                        'name'       => CERTIFICATE_NAME
+                    });
+                } else if (type == 'content') {
+                    documents.add(new Map<String, Object>{
+                        'documentId' => (String) d.get('documentId'),
+                        'name'       => stripPdfExtension((String) d.get('name'))
+                    });
                 }
-                documents.add(new Map<String, Object>{
-                    'documentId' => (String) d.get('documentId'),
-                    'name'       => stripPdfExtension((String) d.get('name'))
-                });
             }
         }
         return new Map<String, Object>{
@@ -64,9 +73,10 @@ public without sharing class DocuSignDocumentViewerController {
      **/
     @AuraEnabled
     public static Map<String, String> getDocumentFile(Id recordId, String envelopeId, String documentId, String documentName) {
-        // Only documents of an envelope that belongs to this Case, and only real document ids
-        // (not "combined", "archive", "certificate", ...).
-        if (String.isBlank(documentId) || !Pattern.matches('[0-9]{1,6}', documentId)) {
+        // Only documents of an envelope that belongs to this Case, and only real document ids or the
+        // Certificate of Completion (not "combined", "archive", "portfolio", ...).
+        if (String.isBlank(documentId)
+            || !(Pattern.matches('[0-9]{1,6}', documentId) || documentId == CERTIFICATE_DOCUMENT_ID)) {
             throw newAuraException('Invalid document.');
         }
         Integer owned = [

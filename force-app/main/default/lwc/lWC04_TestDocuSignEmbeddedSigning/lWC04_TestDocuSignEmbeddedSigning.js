@@ -214,8 +214,9 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     }
 
     get documentRows() {
-        return this.documents.map((d) => ({
+        return this.documents.map((d, index) => ({
             ...d,
+            serialNo: index + 1,
             actionsDisabled: !d.selected || this.isBusy
         }));
     }

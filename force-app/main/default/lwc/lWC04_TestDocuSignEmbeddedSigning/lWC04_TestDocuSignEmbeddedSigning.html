@@ -92,6 +92,7 @@
                                 <table class="slds-table slds-table_bordered slds-table_cell-buffer slds-table_striped" aria-label="Loan documents">
                                     <thead>
                                         <tr class="slds-line-height_reset">
+                                            <th scope="col" class="docs-col-sno"><div class="slds-truncate" title="S No">S No</div></th>
                                             <th scope="col" class="docs-col-select"><span class="slds-assistive-text">Select</span></th>
                                             <th scope="col"><div class="slds-truncate" title="File name">File name</div></th>
                                             <th scope="col" class="docs-col-actions"><div class="slds-truncate slds-text-align_right" title="Actions">Actions</div></th>
@@ -100,6 +101,7 @@
                                     <tbody>
                                         <template for:each={documentRows} for:item="doc">
                                             <tr key={doc.documentId} class="slds-hint-parent">
+                                                <td class="docs-col-sno">{doc.serialNo}</td>
                                                 <td class="docs-col-select">
                                                     <lightning-input
                                                         type="checkbox"

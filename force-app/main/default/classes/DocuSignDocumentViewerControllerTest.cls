@@ -47,7 +47,7 @@ private class DocuSignDocumentViewerControllerTest {
     }
 
     @isTest
-    static void listsDocumentsWithoutCertificate() {
+    static void listsDocumentsWithCertificate() {
         Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
         Test.startTest();
         Map<String, Object> result = DocuSignDocumentViewerController.getEnvelopeDocuments(getCase().Id);
@@ -56,8 +56,10 @@ private class DocuSignDocumentViewerControllerTest {
         System.assertEquals(ENVELOPE_ID, result.get('envelopeId'));
         System.assertEquals('Delivered', result.get('status'));
         List<Map<String, Object>> docs = (List<Map<String, Object>>) result.get('documents');
-        System.assertEquals(2, docs.size(), 'The Certificate of Completion must be excluded');
+        System.assertEquals(3, docs.size(), 'The two documents and the Certificate of Completion');
         System.assertEquals('Loan Application Form_ila', docs[0].get('name'), '.pdf is removed from the name');
+        System.assertEquals(DocuSignDocumentViewerController.CERTIFICATE_DOCUMENT_ID, docs[2].get('documentId'));
+        System.assertEquals(DocuSignDocumentViewerController.CERTIFICATE_NAME, docs[2].get('name'));
     }
 
     @isTest
@@ -103,6 +105,16 @@ private class DocuSignDocumentViewerControllerTest {
 
         System.assertEquals(0, [SELECT COUNT() FROM ContentDocument WHERE Id = :docId],
             'The temporary file should be deleted by the cleanup job');
+    }
+
+    @isTest
+    static void fetchesCertificateOfCompletion() {
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
+        Test.startTest();
+        Map<String, String> file = DocuSignDocumentViewerController.getDocumentFile(getCase().Id, ENVELOPE_ID,
+            DocuSignDocumentViewerController.CERTIFICATE_DOCUMENT_ID, DocuSignDocumentViewerController.CERTIFICATE_NAME);
+        System.assertEquals(DocuSignDocumentViewerController.FILE_TITLE_PREFIX + 'Certificate of Completion', file.get('title'));
+        Test.stopTest();
     }
 
     @isTest

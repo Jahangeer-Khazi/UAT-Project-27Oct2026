@@ -3,6 +3,10 @@
     min-height: 12rem;
 }
 
+.docs-col-sno {
+    width: 4rem;
+}
+
 .docs-col-select {
     width: 3rem;
 }
