@@ -194,11 +194,22 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
             this.documentsStatus = result.status;
             this.documents = (result.documents || []).map((d) => ({ ...d, selected: false }));
             this.showDocuments = true;
-            if (!this.documents.length) {
-                this.showToast('No documents', 'The DocuSign envelope has no documents.', 'warning');
-            }
         } catch (error) {
             this.handleError(error);
+        }
+    }
+
+    closeDocuments() {
+        if (this.isBusy) {
+            return; // a document is being fetched
+        }
+        this.showDocuments = false;
+        this.documents = [];
+    }
+
+    handleModalKeydown(event) {
+        if (event.key === 'Escape') {
+            this.closeDocuments();
         }
     }
 

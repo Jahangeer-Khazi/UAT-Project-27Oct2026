@@ -49,65 +49,112 @@
                 </lightning-button>
             </div>-->
 
-            <template if:true={statusMessage}>
-                <p class="slds-m-top_small slds-text-color_weak">{statusMessage}</p>
+            <template if:false={showDocuments}>
+                <template if:true={statusMessage}>
+                    <p class="slds-m-top_small slds-text-color_weak">{statusMessage}</p>
+                </template>
+
+                <template if:true={loadingSpinner}>
+                    <lightning-spinner alternative-text="Loading" size="large"></lightning-spinner>
+                </template>
             </template>
 
-            <template if:true={loadingSpinner}>
-                <lightning-spinner alternative-text="Loading" size="large"></lightning-spinner>
-            </template>
-
+            <!-- View Documents: modal with one row per document of the latest sent envelope -->
             <template if:true={showDocuments}>
-                <div class="slds-m-top_medium">
-                    <p class="slds-m-bottom_x-small">
-                        Envelope <strong>{documentsEnvelopeId}</strong> ({documentsStatus})
-                    </p>
-                    <template if:true={hasDocuments}>
-                        <table class="slds-table slds-table_bordered slds-table_cell-buffer">
-                            <thead>
-                                <tr class="slds-line-height_reset">
-                                    <th scope="col" style="width: 3rem;"><span class="slds-assistive-text">Select</span></th>
-                                    <th scope="col"><div class="slds-truncate" title="File name">File name</div></th>
-                                    <th scope="col" style="width: 13rem;"><span class="slds-assistive-text">Actions</span></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <template for:each={documentRows} for:item="doc">
-                                    <tr key={doc.documentId}>
-                                        <td>
-                                            <lightning-input
-                                                type="checkbox"
-                                                variant="label-hidden"
-                                                label={doc.name}
-                                                data-id={doc.documentId}
-                                                checked={doc.selected}
-                                                onchange={handleDocumentSelect}>
-                                            </lightning-input>
-                                        </td>
-                                        <td><div class="slds-truncate" title={doc.name}>{doc.name}</div></td>
-                                        <td>
-                                            <lightning-button
-                                                label="Preview"
-                                                icon-name="utility:preview"
-                                                data-id={doc.documentId}
-                                                onclick={handleDocumentPreview}
-                                                disabled={doc.actionsDisabled}
-                                                class="slds-m-right_x-small">
-                                            </lightning-button>
-                                            <lightning-button
-                                                label="Download"
-                                                icon-name="utility:download"
-                                                data-id={doc.documentId}
-                                                onclick={handleDocumentDownload}
-                                                disabled={doc.actionsDisabled}>
-                                            </lightning-button>
-                                        </td>
-                                    </tr>
-                                </template>
-                            </tbody>
-                        </table>
-                    </template>
-                </div>
+                <section role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="docs-modal-heading"
+                         class="slds-modal slds-fade-in-open slds-modal_medium" onkeydown={handleModalKeydown}>
+                    <div class="slds-modal__container">
+                        <button class="slds-button slds-button_icon slds-modal__close" title="Close" onclick={closeDocuments}>
+                            <lightning-icon icon-name="utility:close" alternative-text="Close" variant="inverse" size="small"></lightning-icon>
+                            <span class="slds-assistive-text">Close</span>
+                        </button>
+
+                        <div class="slds-modal__header">
+                            <h1 id="docs-modal-heading" class="slds-modal__title slds-hyphenate">Loan Documents</h1>
+                            <p class="slds-m-top_x-small slds-text-color_weak">
+                                Envelope {documentsEnvelopeId}
+                                <lightning-badge label={documentsStatus} class="slds-m-left_x-small"></lightning-badge>
+                            </p>
+                        </div>
+
+                        <div class="slds-modal__content slds-p-around_medium docs-modal-body">
+                            <template if:true={loadingSpinner}>
+                                <lightning-spinner alternative-text="Loading" size="medium"></lightning-spinner>
+                            </template>
+                            <template if:true={statusMessage}>
+                                <p class="slds-m-bottom_small slds-text-color_weak">{statusMessage}</p>
+                            </template>
+
+                            <template if:true={hasDocuments}>
+                                <p class="slds-m-bottom_small slds-text-body_small slds-text-color_weak">
+                                    Tick a document, then choose Preview or Download.
+                                </p>
+                                <table class="slds-table slds-table_bordered slds-table_cell-buffer slds-table_striped" aria-label="Loan documents">
+                                    <thead>
+                                        <tr class="slds-line-height_reset">
+                                            <th scope="col" class="docs-col-select"><span class="slds-assistive-text">Select</span></th>
+                                            <th scope="col"><div class="slds-truncate" title="File name">File name</div></th>
+                                            <th scope="col" class="docs-col-actions"><div class="slds-truncate slds-text-align_right" title="Actions">Actions</div></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <template for:each={documentRows} for:item="doc">
+                                            <tr key={doc.documentId} class="slds-hint-parent">
+                                                <td class="docs-col-select">
+                                                    <lightning-input
+                                                        type="checkbox"
+                                                        variant="label-hidden"
+                                                        label={doc.name}
+                                                        data-id={doc.documentId}
+                                                        checked={doc.selected}
+                                                        onchange={handleDocumentSelect}>
+                                                    </lightning-input>
+                                                </td>
+                                                <td>
+                                                    <div class="slds-truncate" title={doc.name}>
+                                                        <lightning-icon icon-name="doctype:pdf" size="x-small" alternative-text="PDF" class="slds-m-right_x-small"></lightning-icon>
+                                                        {doc.name}
+                                                    </div>
+                                                </td>
+                                                <td class="docs-col-actions">
+                                                    <div class="slds-grid slds-grid_align-end">
+                                                        <lightning-button
+                                                            label="Preview"
+                                                            variant="brand"
+                                                            icon-name="utility:preview"
+                                                            data-id={doc.documentId}
+                                                            onclick={handleDocumentPreview}
+                                                            disabled={doc.actionsDisabled}
+                                                            class="slds-m-right_x-small">
+                                                        </lightning-button>
+                                                        <lightning-button
+                                                            label="Download"
+                                                            variant="brand"
+                                                            icon-name="utility:download"
+                                                            data-id={doc.documentId}
+                                                            onclick={handleDocumentDownload}
+                                                            disabled={doc.actionsDisabled}>
+                                                        </lightning-button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </template>
+                            <template if:false={hasDocuments}>
+                                <p class="slds-text-align_center slds-p-around_large slds-text-color_weak">
+                                    This DocuSign envelope has no documents.
+                                </p>
+                            </template>
+                        </div>
+
+                        <div class="slds-modal__footer">
+                            <lightning-button label="Close" onclick={closeDocuments}></lightning-button>
+                        </div>
+                    </div>
+                </section>
+                <div class="slds-backdrop slds-backdrop_open" role="presentation"></div>
             </template>
 
             <template if:true={envelopeId}>

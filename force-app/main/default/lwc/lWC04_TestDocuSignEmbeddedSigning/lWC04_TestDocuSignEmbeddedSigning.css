@@ -1,0 +1,12 @@
+.docs-modal-body {
+    position: relative; /* keeps the spinner inside the modal body */
+    min-height: 12rem;
+}
+
+.docs-col-select {
+    width: 3rem;
+}
+
+.docs-col-actions {
+    width: 15rem;
+}
