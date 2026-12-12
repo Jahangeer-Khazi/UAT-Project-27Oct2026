@@ -87,59 +87,96 @@
 
                             <template if:true={hasDocuments}>
                                 <p class="slds-m-bottom_small slds-text-body_small slds-text-color_weak">
-                                    Tick a document, then choose Preview or Download.
+                                    Tick a document, then choose Preview or Download &mdash; or send the ticked documents to the customer.
                                 </p>
                                 <table class="slds-table slds-table_bordered slds-table_cell-buffer slds-table_striped" aria-label="Loan documents">
                                     <thead>
                                         <tr class="slds-line-height_reset">
                                             <th scope="col" class="docs-col-sno"><div class="slds-truncate" title="S No">S No</div></th>
-                                            <th scope="col" class="docs-col-select"><span class="slds-assistive-text">Select</span></th>
+                                            <th scope="col" class="docs-col-select">
+                                                <lightning-input
+                                                    type="checkbox"
+                                                    variant="label-hidden"
+                                                    label="Select all documents"
+                                                    checked={allSelected}
+                                                    disabled={isBusy}
+                                                    onchange={handleSelectAll}>
+                                                </lightning-input>
+                                            </th>
                                             <th scope="col"><div class="slds-truncate" title="File name">File name</div></th>
                                             <th scope="col" class="docs-col-actions"><div class="slds-truncate slds-text-align_right" title="Actions">Actions</div></th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <template for:each={documentRows} for:item="doc">
-                                            <tr key={doc.documentId} class="slds-hint-parent">
-                                                <td class="docs-col-sno">{doc.serialNo}</td>
-                                                <td class="docs-col-select">
-                                                    <lightning-input
-                                                        type="checkbox"
-                                                        variant="label-hidden"
-                                                        label={doc.name}
-                                                        data-id={doc.documentId}
-                                                        checked={doc.selected}
-                                                        onchange={handleDocumentSelect}>
-                                                    </lightning-input>
-                                                </td>
-                                                <td>
-                                                    <div class="slds-truncate" title={doc.name}>
-                                                        <lightning-icon icon-name="doctype:pdf" size="x-small" alternative-text="PDF" class="slds-m-right_x-small"></lightning-icon>
-                                                        {doc.name}
-                                                    </div>
-                                                </td>
-                                                <td class="docs-col-actions">
-                                                    <div class="slds-grid slds-grid_align-end">
-                                                        <lightning-button
-                                                            label="Preview"
-                                                            variant="brand"
-                                                            icon-name="utility:preview"
-                                                            data-id={doc.documentId}
-                                                            onclick={handleDocumentPreview}
-                                                            disabled={doc.actionsDisabled}
-                                                            class="slds-m-right_x-small">
-                                                        </lightning-button>
-                                                        <lightning-button
-                                                            label="Download"
-                                                            variant="brand"
-                                                            icon-name="utility:download"
-                                                            data-id={doc.documentId}
-                                                            onclick={handleDocumentDownload}
-                                                            disabled={doc.actionsDisabled}>
-                                                        </lightning-button>
-                                                    </div>
-                                                </td>
-                                            </tr>
+                                        <template for:each={documentRows} for:item="row">
+                                            <template lwc:if={row.isChild}>
+                                                <tr key={row.key} class="docs-child-row">
+                                                    <td class="docs-col-sno"></td>
+                                                    <td class="docs-col-select"></td>
+                                                    <td class="docs-child-name">
+                                                        <div class="slds-truncate" title={row.name}>{row.name}</div>
+                                                    </td>
+                                                    <td class="docs-col-actions">
+                                                        <div class="slds-grid slds-grid_align-end">
+                                                            <lightning-button label="Preview" variant="brand" icon-name="utility:preview"
+                                                                data-id={row.documentId} onclick={handleDocumentPreview}
+                                                                disabled={row.actionsDisabled} class="slds-m-right_x-small">
+                                                            </lightning-button>
+                                                            <lightning-button label="Download" variant="brand" icon-name="utility:download"
+                                                                data-id={row.documentId} onclick={handleDocumentDownload}
+                                                                disabled={row.actionsDisabled}>
+                                                            </lightning-button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            </template>
+                                            <template lwc:else>
+                                                <tr key={row.key} class={row.rowClass}>
+                                                    <td class="docs-col-sno">{row.serialNo}</td>
+                                                    <td class="docs-col-select">
+                                                        <lightning-input
+                                                            type="checkbox"
+                                                            variant="label-hidden"
+                                                            label={row.name}
+                                                            data-key={row.key}
+                                                            checked={row.selected}
+                                                            disabled={isBusy}
+                                                            onchange={handleDocumentSelect}>
+                                                        </lightning-input>
+                                                    </td>
+                                                    <td>
+                                                        <div class="slds-truncate" title={row.name}>
+                                                            <template lwc:if={row.isGroup}>
+                                                                <lightning-button-icon
+                                                                    icon-name={row.chevronIcon}
+                                                                    variant="bare"
+                                                                    alternative-text={row.chevronLabel}
+                                                                    title={row.chevronLabel}
+                                                                    onclick={handleToggleGroup}
+                                                                    class="slds-m-right_xx-small">
+                                                                </lightning-button-icon>
+                                                            </template>
+                                                            <lightning-icon icon-name="doctype:pdf" size="x-small" alternative-text="PDF" class="slds-m-right_x-small"></lightning-icon>
+                                                            {row.name}
+                                                            <template lwc:if={row.isGroup}>
+                                                                <span class="docs-count-badge">{row.pageLabel}</span>
+                                                            </template>
+                                                        </div>
+                                                    </td>
+                                                    <td class="docs-col-actions">
+                                                        <div class="slds-grid slds-grid_align-end">
+                                                            <lightning-button label="Preview" variant="brand" icon-name="utility:preview"
+                                                                data-id={row.documentId} onclick={handleDocumentPreview}
+                                                                disabled={row.actionsDisabled} title={row.actionTitle} class="slds-m-right_x-small">
+                                                            </lightning-button>
+                                                            <lightning-button label="Download" variant="brand" icon-name="utility:download"
+                                                                data-id={row.documentId} onclick={handleDocumentDownload}
+                                                                disabled={row.actionsDisabled} title={row.actionTitle}>
+                                                            </lightning-button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            </template>
                                         </template>
                                     </tbody>
                                 </table>
@@ -151,8 +188,18 @@
                             </template>
                         </div>
 
-                        <div class="slds-modal__footer">
-                            <lightning-button label="Close" onclick={closeDocuments}></lightning-button>
+                        <div class="slds-modal__footer docs-modal-footer">
+                            <span class="slds-text-body_small docs-selection-summary">{selectionSummary}</span>
+                            <div>
+                                <lightning-button label="Close" onclick={closeDocuments} disabled={isBusy} class="slds-m-right_x-small"></lightning-button>
+                                <lightning-button
+                                    label="Send to Customer by Email"
+                                    variant="brand"
+                                    icon-name="utility:email"
+                                    onclick={handleSendSelected}
+                                    disabled={sendSelectedDisabled}>
+                                </lightning-button>
+                            </div>
                         </div>
                     </div>
                 </section>

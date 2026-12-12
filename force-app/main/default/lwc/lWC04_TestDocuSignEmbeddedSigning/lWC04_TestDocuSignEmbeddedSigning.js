@@ -11,9 +11,17 @@ import startPackDownload from '@salesforce/apex/EmbeddedSigningController.startP
 import getPackDownloadStatus from '@salesforce/apex/EmbeddedSigningController.getPackDownloadStatus';
 import getEnvelopeDocuments from '@salesforce/apex/DocuSignDocumentViewerController.getEnvelopeDocuments';
 import getDocumentFile from '@salesforce/apex/DocuSignDocumentViewerController.getDocumentFile';
+import createDraft from '@salesforce/apex/DocuSignSelectedDocumentsSender.createDraft';
+import sendSelectedDocuments from '@salesforce/apex/DocuSignSelectedDocumentsSender.sendSelectedDocuments';
 
 const POLL_INTERVAL_MS = 3000;
 const POLL_MAX_ATTEMPTS = 60; // about 3 minutes
+
+// View Documents: all Manager's Cheque pages are shown as ONE row (ila and Alburaq file names)
+const MANAGER_CHEQUE_PATTERN = /manager['\u2019]?s[\s_]+cheque/i;
+const MANAGER_CHEQUE_KEY = 'manager-cheque-group';
+const MANAGER_CHEQUE_NAME = "Manager's Cheque";
+const CERTIFICATE_DOCUMENT_ID = 'certificate';
  
 export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(LightningElement) {
  
@@ -30,7 +38,9 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     startTime;
 
     // View Documents table
-    @track documents = [];          // [{ documentId, name, selected }]
+    // [{ key, documentId, name, selected, isCertificate }] plus ONE Manager's Cheque group entry:
+    // { key: MANAGER_CHEQUE_KEY, isGroup: true, documentId (cheque 1), name, selected, expanded, children: [{ documentId, name }] }
+    @track documents = [];
     documentsEnvelopeId;
     documentsStatus;
     showDocuments = false;
@@ -192,7 +202,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
             this.stopProcessing();
             this.documentsEnvelopeId = result.envelopeId;
             this.documentsStatus = result.status;
-            this.documents = (result.documents || []).map((d) => ({ ...d, selected: false }));
+            this.documents = this.buildDocumentEntries(result.documents || []);
             this.showDocuments = true;
         } catch (error) {
             this.handleError(error);
@@ -213,22 +223,138 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         }
     }
 
+    // Groups the Manager's Cheque pages (one DocuSign document per page) into one entry, at the first cheque's position
+    buildDocumentEntries(documents) {
+        const entries = [];
+        let group = null;
+        documents.forEach((d) => {
+            if (MANAGER_CHEQUE_PATTERN.test(d.name || '')) {
+                if (!group) {
+                    group = {
+                        key: MANAGER_CHEQUE_KEY,
+                        isGroup: true,
+                        documentId: d.documentId,
+                        name: MANAGER_CHEQUE_NAME,
+                        selected: false,
+                        expanded: false,
+                        children: []
+                    };
+                    entries.push(group);
+                }
+                group.children.push({ documentId: d.documentId });
+            } else {
+                entries.push({
+                    key: d.documentId,
+                    documentId: d.documentId,
+                    name: d.name,
+                    selected: false,
+                    isCertificate: d.documentId === CERTIFICATE_DOCUMENT_ID
+                });
+            }
+        });
+        if (group) {
+            const total = group.children.length;
+            group.children = group.children.map((c, i) => ({
+                documentId: c.documentId,
+                name: `Cheque ${i + 1} of ${total}`,
+                fileName: `${MANAGER_CHEQUE_NAME} ${i + 1} of ${total}`
+            }));
+        }
+        return entries;
+    }
+
     get documentRows() {
-        return this.documents.map((d, index) => ({
-            ...d,
-            serialNo: index + 1,
-            actionsDisabled: !d.selected || this.isBusy
-        }));
+        const rows = [];
+        this.documents.forEach((d, index) => {
+            const actionsDisabled = !d.selected || this.isBusy;
+            if (d.isGroup) {
+                const total = d.children.length;
+                rows.push({
+                    ...d,
+                    serialNo: index + 1,
+                    rowClass: 'slds-hint-parent docs-group-row',
+                    actionsDisabled,
+                    pageLabel: total === 1 ? '1 page' : `${total} pages`,
+                    chevronIcon: d.expanded ? 'utility:chevrondown' : 'utility:chevronright',
+                    chevronLabel: d.expanded ? 'Hide the cheque pages' : 'Show each cheque page',
+                    actionTitle: `Opens Cheque 1 of ${total}. Expand the row to see each cheque.`
+                });
+                if (d.expanded) {
+                    d.children.forEach((c) => {
+                        rows.push({
+                            key: `cheque-${c.documentId}`,
+                            isChild: true,
+                            documentId: c.documentId,
+                            name: c.name,
+                            actionsDisabled
+                        });
+                    });
+                }
+            } else {
+                rows.push({
+                    ...d,
+                    serialNo: index + 1,
+                    rowClass: 'slds-hint-parent',
+                    actionsDisabled,
+                    actionTitle: null
+                });
+            }
+        });
+        return rows;
     }
 
     get hasDocuments() {
         return this.documents.length > 0;
     }
 
+    get allSelected() {
+        return this.documents.length > 0 && this.documents.every((d) => d.selected);
+    }
+
+    get chequeGroup() {
+        return this.documents.find((d) => d.isGroup);
+    }
+
+    // Ticked documents that can be sent (the Certificate of Completion is created by DocuSign, it is never sent)
+    get sendableNames() {
+        return this.documents.filter((d) => d.selected && !d.isGroup && !d.isCertificate).map((d) => d.name);
+    }
+
+    get sendChequeGroup() {
+        const group = this.chequeGroup;
+        return !!(group && group.selected);
+    }
+
+    get sendSelectedDisabled() {
+        return this.isBusy || (this.sendableNames.length === 0 && !this.sendChequeGroup);
+    }
+
+    get selectionSummary() {
+        const count = this.documents.filter((d) => d.selected).length;
+        if (count === 0) {
+            return 'No documents selected';
+        }
+        let summary = count === 1 ? '1 document selected' : `${count} documents selected`;
+        if (this.sendChequeGroup) {
+            const total = this.chequeGroup.children.length;
+            summary += ` (incl. ${total} Manager's Cheque ${total === 1 ? 'page' : 'pages'})`;
+        }
+        return summary;
+    }
+
     handleDocumentSelect(event) {
-        const documentId = event.target.dataset.id;
+        const key = event.target.dataset.key;
         const checked = event.target.checked;
-        this.documents = this.documents.map((d) => (d.documentId === documentId ? { ...d, selected: checked } : d));
+        this.documents = this.documents.map((d) => (d.key === key ? { ...d, selected: checked } : d));
+    }
+
+    handleSelectAll(event) {
+        const checked = event.target.checked;
+        this.documents = this.documents.map((d) => ({ ...d, selected: checked }));
+    }
+
+    handleToggleGroup() {
+        this.documents = this.documents.map((d) => (d.isGroup ? { ...d, expanded: !d.expanded } : d));
     }
 
     handleDocumentPreview(event) {
@@ -239,8 +365,23 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         this.openDocument(event.target.dataset.id, 'download');
     }
 
+    // The document (or one cheque page) with this DocuSign id, and whether its row is ticked
+    findDocument(documentId) {
+        for (const d of this.documents) {
+            if (d.isGroup) {
+                const page = d.children.find((c) => c.documentId === documentId);
+                if (page) {
+                    return { documentId, name: page.fileName, selected: d.selected };
+                }
+            } else if (d.documentId === documentId) {
+                return d;
+            }
+        }
+        return null;
+    }
+
     async openDocument(documentId, mode) {
-        const doc = this.documents.find((d) => d.documentId === documentId);
+        const doc = this.findDocument(documentId);
         if (!doc || !doc.selected) {
             this.showToast('Select the document', 'Tick the checkbox of the document first.', 'warning');
             return;
@@ -262,6 +403,74 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
                 this.downloadFile(file.contentDocumentId);
                 this.showToast('Downloading', `${doc.name} is downloading to your computer.`, 'success');
             }
+        } catch (error) {
+            this.handleError(error);
+        }
+    }
+
+    // ---------- Send to Customer by Email: ONLY the ticked documents (modal footer) ----------
+    async handleSendSelected() {
+        const names = this.sendableNames;
+        const includeCheques = this.sendChequeGroup;
+        if (names.length === 0 && !includeCheques) {
+            this.showToast('Select documents', 'Tick at least one document to send.', 'warning');
+            return;
+        }
+
+        let customer;
+        try {
+            this.loadingSpinner = true;
+            customer = await getCustomerEmailDetails({ recordId: this.recordId });
+        } catch (error) {
+            this.handleError(error);
+            return;
+        }
+        this.loadingSpinner = false;
+        if (!customer || !customer.email) {
+            this.showToast('No customer email', 'The customer has no email address on this Case. Add it before sending.', 'error');
+            return;
+        }
+
+        const labels = [...names];
+        if (includeCheques) {
+            const total = this.chequeGroup.children.length;
+            labels.push(`${MANAGER_CHEQUE_NAME} (${total} ${total === 1 ? 'page' : 'pages'})`);
+        }
+        const certificateTicked = this.documents.some((d) => d.selected && d.isCertificate);
+        const confirmed = await LightningConfirm.open({
+            label: 'Send selected documents to customer',
+            message: `DocuSign will email ${labels.length === 1 ? 'this document' : `these ${labels.length} documents`} `
+                + `to ${customer.name || 'the customer'} at ${customer.email} for signing: ${labels.join(', ')}.`
+                + (certificateTicked ? ' The Certificate of Completion is not sent; DocuSign creates a new one when the customer signs.' : '')
+                + ' Continue?',
+            theme: 'warning'
+        });
+        if (!confirmed) {
+            return;
+        }
+
+        this.loadingSpinner = true;
+        this.statusMessage = 'Preparing the documents in DocuSign...';
+        try {
+            const draftEnvelopeId = await createDraft({ recordId: this.recordId });
+            if (!draftEnvelopeId) {
+                throw new Error('The documents could not be generated. Check the System Action logs on the Case '
+                    + '(for example a missing simulation reference).');
+            }
+            this.statusMessage = 'Sending the selected documents to the customer... this can take up to a minute.';
+            const result = await sendSelectedDocuments({
+                recordId: this.recordId,
+                draftEnvelopeId,
+                documentNames: names,
+                includeManagerCheques: includeCheques
+            });
+            if (!result || !result.success) {
+                throw new Error((result && result.message) || 'The documents could not be sent.');
+            }
+            this.loadingSpinner = false;
+            this.statusMessage = null;
+            this.documents = this.documents.map((d) => ({ ...d, selected: false }));
+            this.showToast('Documents sent', result.message, 'success');
         } catch (error) {
             this.handleError(error);
         }

@@ -2,6 +2,7 @@
 private class DocuSignDocumentViewerControllerTest {
 
     private static final String ENVELOPE_ID = '4406245e-ff9f-8709-8102-631ebecf0aa2';
+    private static final String PARTIAL_ENVELOPE_ID = 'dd772215-f5c0-81ba-8094-d683f0c60c21';
 
     @testSetup
     static void makeData() {
@@ -29,6 +30,11 @@ private class DocuSignDocumentViewerControllerTest {
             res.setStatusCode(statusCode);
             if (statusCode != 200) {
                 res.setBody('{"errorCode":"ENVELOPE_DOES_NOT_EXIST"}');
+            } else if (req.getEndpoint().endsWith('/custom_fields')) {
+                res.setBody(req.getEndpoint().contains(PARTIAL_ENVELOPE_ID)
+                    ? '{"textCustomFields":[{"name":"' + DocuSignSelectedDocumentsSender.PARTIAL_FIELD_NAME
+                      + '","value":"' + DocuSignSelectedDocumentsSender.PARTIAL_FIELD_VALUE + '"}]}'
+                    : '{"textCustomFields":[]}');
             } else if (req.getEndpoint().endsWith('/documents')) {
                 res.setBody('{"envelopeId":"' + ENVELOPE_ID + '","envelopeDocuments":['
                     + '{"documentId":"1","name":"Loan Application Form_ila.pdf","type":"content"},'
@@ -60,6 +66,38 @@ private class DocuSignDocumentViewerControllerTest {
         System.assertEquals('Loan Application Form_ila', docs[0].get('name'), '.pdf is removed from the name');
         System.assertEquals(DocuSignDocumentViewerController.CERTIFICATE_DOCUMENT_ID, docs[2].get('documentId'));
         System.assertEquals(DocuSignDocumentViewerController.CERTIFICATE_NAME, docs[2].get('name'));
+    }
+
+    @isTest
+    static void skipsNewerPartialEnvelope() {
+        Id caseId = getCase().Id;
+        dfsle__EnvelopeStatus__c partial = new dfsle__EnvelopeStatus__c(
+            dfsle__SourceId__c = caseId, dfsle__Status__c = 'Completed', dfsle__DocuSignId__c = PARTIAL_ENVELOPE_ID);
+        insert partial;
+        Test.setCreatedDate(partial.Id, Datetime.now().addMinutes(5));
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
+
+        Test.startTest();
+        Map<String, Object> result = DocuSignDocumentViewerController.getEnvelopeDocuments(caseId);
+        Test.stopTest();
+
+        System.assertEquals(ENVELOPE_ID, result.get('envelopeId'), 'The newer partial envelope must be skipped');
+    }
+
+    @isTest
+    static void onlyPartialEnvelopesIsRejected() {
+        update new dfsle__EnvelopeStatus__c(Id = [SELECT Id FROM dfsle__EnvelopeStatus__c LIMIT 1].Id,
+                                            dfsle__DocuSignId__c = PARTIAL_ENVELOPE_ID);
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
+        Boolean thrown = false;
+        Test.startTest();
+        try {
+            DocuSignDocumentViewerController.getEnvelopeDocuments(getCase().Id);
+        } catch (AuraHandledException e) {
+            thrown = true;
+        }
+        Test.stopTest();
+        System.assert(thrown, 'A Case with only partial envelopes has no full pack to show');
     }
 
     @isTest

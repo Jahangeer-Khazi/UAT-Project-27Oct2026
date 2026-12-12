@@ -1,7 +1,8 @@
 /**
  * @description  Backend of the "View Documents" button (LWC lWC04_TestDocuSignEmbeddedSigning).
- *               Lists the documents of the Case's latest SENT / DELIVERED / COMPLETED DocuSign envelope
- *               (for example the one created by "Generate Documents") and returns ONE document as a PDF file
+ *               Lists the documents of the Case's latest SENT / DELIVERED / COMPLETED DocuSign envelope with the
+ *               FULL loan pack (for example the one created by "Generate Documents"; partial envelopes sent by
+ *               DocuSignSelectedDocumentsSender are skipped) and returns ONE document as a PDF file
  *               with its pre-filled values, so the user can preview it in Salesforce or download it.
  *               - Only sent envelopes are used: DocuSign writes the field values into the PDF only once an
  *                 envelope is sent (drafts come back blank).
@@ -29,7 +30,7 @@ public without sharing class DocuSignDocumentViewerController {
     public static Map<String, Object> getEnvelopeDocuments(Id recordId) {
         dfsle__EnvelopeStatus__c envelope = findLatestSentEnvelope(recordId);
         if (envelope == null) {
-            throw newAuraException('There is no sent DocuSign envelope on this Case. Click "Generate Documents" first.');
+            throw newAuraException('There is no sent DocuSign envelope with the full loan documents on this Case. Click "Generate Documents" first.');
         }
         String envelopeId = envelope.dfsle__DocuSignId__c;
 
@@ -113,6 +114,11 @@ public without sharing class DocuSignDocumentViewerController {
         return new Map<String, String>{ 'contentDocumentId' => contentDocumentId, 'title' => title };
     }
 
+    /**
+     * @description  Latest sent envelope of the Case that holds the FULL loan pack. Envelopes sent by
+     *               "Send to Customer by Email" with only the ticked documents carry the custom field
+     *               DocuSignSelectedDocumentsSender.PARTIAL_FIELD_NAME and are skipped.
+     **/
     private static dfsle__EnvelopeStatus__c findLatestSentEnvelope(Id recordId) {
         List<dfsle__EnvelopeStatus__c> envelopes = [
             SELECT dfsle__DocuSignId__c, dfsle__Status__c
@@ -121,9 +127,30 @@ public without sharing class DocuSignDocumentViewerController {
               AND dfsle__Status__c IN :SENT_STATUSES
               AND dfsle__DocuSignId__c != null
             ORDER BY CreatedDate DESC
-            LIMIT 1
+            LIMIT 10
         ];
-        return envelopes.isEmpty() ? null : envelopes[0];
+        for (dfsle__EnvelopeStatus__c envelope : envelopes) {
+            if (!isPartialPack(envelope.dfsle__DocuSignId__c)) {
+                return envelope;
+            }
+        }
+        return null;
+    }
+
+    private static Boolean isPartialPack(String envelopeId) {
+        HttpResponse res = callDocuSign(envelopeId, '/custom_fields');
+        if (res.getStatusCode() != 200) {
+            throw newAuraException('DocuSign returned ' + res.getStatusCode() + ' while reading the envelope: ' + res.getBody());
+        }
+        List<Object> fields = (List<Object>) ((Map<String, Object>) JSON.deserializeUntyped(res.getBody())).get('textCustomFields');
+        for (Object o : (fields == null ? new List<Object>() : fields)) {
+            Map<String, Object> f = (Map<String, Object>) o;
+            if (f.get('name') == DocuSignSelectedDocumentsSender.PARTIAL_FIELD_NAME
+                && f.get('value') == DocuSignSelectedDocumentsSender.PARTIAL_FIELD_VALUE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static HttpResponse callDocuSign(String envelopeId, String path) {

@@ -14,3 +14,40 @@
 .docs-col-actions {
     width: 15rem;
 }
+
+/* Manager's Cheque group row and its cheque pages */
+.docs-group-row td {
+    font-weight: 600;
+}
+
+.docs-child-row td {
+    background: #f8fbff;
+    font-size: 0.75rem;
+    color: #3e3e3c;
+}
+
+.docs-child-name {
+    padding-left: 3.5rem !important;
+}
+
+.docs-count-badge {
+    display: inline-block;
+    margin-left: 0.5rem;
+    padding: 0 0.5rem;
+    border-radius: 0.625rem;
+    background: #e3f3ff;
+    color: #014486;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 1.25rem;
+}
+
+.docs-modal-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.docs-selection-summary {
+    color: #444444;
+}
