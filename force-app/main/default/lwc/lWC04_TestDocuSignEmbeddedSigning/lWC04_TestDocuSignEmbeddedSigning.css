@@ -51,3 +51,22 @@
 .docs-selection-summary {
     color: #444444;
 }
+
+/* Fixed Salesforce blue for the modal's buttons and tick boxes, whatever the org theme colour is
+   (the "brand" variant otherwise follows Setup > Themes and Branding, which is green in this org). */
+.docs-modal {
+    --slds-c-button-brand-color-background: #0176d3;
+    --slds-c-button-brand-color-border: #0176d3;
+    --slds-c-button-brand-color-background-hover: #014486;
+    --slds-c-button-brand-color-border-hover: #014486;
+    --slds-c-button-brand-color-background-active: #014486;
+    --slds-c-button-brand-color-border-active: #014486;
+    --slds-c-button-brand-text-color: #ffffff;
+    --slds-c-button-brand-text-color-hover: #ffffff;
+    --slds-c-button-text-color: #0176d3;
+    --slds-c-button-text-color-hover: #014486;
+    --slds-c-checkbox-color-background-checked: #0176d3;
+    --slds-c-checkbox-color-border-checked: #0176d3;
+    --slds-c-checkbox-mark-color-foreground: #ffffff;
+    --slds-c-icon-color-foreground-default: #0176d3; /* expand arrow of the Manager's Cheque row */
+}
