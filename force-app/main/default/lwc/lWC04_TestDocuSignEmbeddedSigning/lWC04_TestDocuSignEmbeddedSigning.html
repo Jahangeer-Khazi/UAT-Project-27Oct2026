@@ -236,26 +236,17 @@
                                 <template lwc:if={confirmDialog.warning}>
                                     <div class="docs-confirm-warning">
                                         <p class="docs-confirm-warning-title">{confirmDialog.warning}</p>
-                                        <p>
-                                            Sending creates a <strong>new</strong> DocuSign envelope: the customer will be asked to
-                                            <strong>sign new copies</strong> with today's loan details. The signed copies on the Case are not changed.
-                                        </p>
+                                        <p>Sending creates a&nbsp;<strong>new</strong>&nbsp;DocuSign envelope: the customer will be asked to&nbsp;<strong>sign new copies</strong>&nbsp;with today's loan details.</p>
+                                        <p class="slds-m-top_xx-small">The documents the customer already signed stay on the Case. When the customer signs the new copies, they are added as additional files.</p>
                                     </div>
                                 </template>
-                                <p>
-                                    DocuSign will email {confirmDialog.countText} to <strong>{confirmDialog.customerName}</strong>
-                                    at <strong>{confirmDialog.email}</strong> for signing:
-                                </p>
+                                <p>DocuSign will email {confirmDialog.countText} to&nbsp;<strong>{confirmDialog.customerName}</strong>&nbsp;at&nbsp;<strong>{confirmDialog.email}</strong>&nbsp;for signing:</p>
                                 <ul class="slds-list_dotted slds-m-vertical_small">
                                     <template for:each={confirmDialog.items} for:item="item">
                                         <li key={item.key}>
                                             {item.label}
                                             <template lwc:if={item.isSigned}>
-                                                <span class="docs-confirm-signed">
-                                                    &nbsp;&mdash; signed
-                                                    <lightning-formatted-date-time value={item.signedOn} year="numeric" month="2-digit"
-                                                        day="2-digit" hour="2-digit" minute="2-digit"></lightning-formatted-date-time>{item.signedByText}
-                                                </span>
+                                                <span class="docs-confirm-signed">&nbsp;&mdash; signed&nbsp;<lightning-formatted-date-time value={item.signedOn} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit"></lightning-formatted-date-time>{item.signedByText}</span>
                                             </template>
                                         </li>
                                     </template>
