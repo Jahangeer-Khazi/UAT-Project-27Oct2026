@@ -28,6 +28,9 @@ public without sharing class DocuSignSelectedDocumentsSender {
     public static final String PARTIAL_FIELD_VALUE = 'Partial';
     public static final String ERROR_ACTION = 'DocuSign Send Selected Documents';
     private static final Integer TIMEOUT_MS = 120000;
+    // Key of all Manager's Cheque pages in getAlreadySignedDocuments (same key as the LWC group row)
+    public static final String MANAGER_CHEQUE_KEY = 'manager-cheque-group';
+    private static final Integer MAX_COMPLETED_ENVELOPES = 10;
 
     /**
      * @description  Step 1: builds a DocuSign DRAFT with all loan documents and values (nothing is sent).
@@ -200,6 +203,68 @@ public without sharing class DocuSignSelectedDocumentsSender {
             return failMessage(recordId, 'Error while ' + step + ': ' + e.getMessage() + '. The customer was not emailed.',
                                e.getStackTraceString());
         }
+    }
+
+    /**
+     * @description  For the confirmation pop-up: which documents the customer has ALREADY SIGNED on this Case,
+     *               i.e. documents of any COMPLETED DocuSign envelope of the Case (full pack or partial send),
+     *               whatever envelope View Documents is showing. The newest completed envelope wins.
+     * @return       Map of document key -> { signedOn (ISO date-time), signedBy, envelopeId }.
+     *               The key is the lower-case document name without ".pdf" (as shown in View Documents);
+     *               all Manager's Cheque pages share the key MANAGER_CHEQUE_KEY.
+     **/
+    @AuraEnabled
+    public static Map<String, Map<String, String>> getAlreadySignedDocuments(Id recordId) {
+        Map<String, Map<String, String>> signed = new Map<String, Map<String, String>>();
+        List<dfsle__EnvelopeStatus__c> completed = [
+            SELECT dfsle__DocuSignId__c
+            FROM dfsle__EnvelopeStatus__c
+            WHERE dfsle__SourceId__c = :recordId
+              AND dfsle__Status__c = 'Completed'
+              AND dfsle__DocuSignId__c != null
+            ORDER BY CreatedDate DESC
+            LIMIT :MAX_COMPLETED_ENVELOPES
+        ];
+        for (dfsle__EnvelopeStatus__c envelope : completed) {
+            String envelopeId = envelope.dfsle__DocuSignId__c;
+            // One call returns the completion date, the documents and the recipients
+            HttpResponse res = call('GET', envelopeId, '?include=documents,recipients', null);
+            if (res.getStatusCode() != 200) {
+                throw newAuraException('DocuSign returned ' + res.getStatusCode()
+                    + ' while checking which documents are already signed: ' + res.getBody());
+            }
+            Map<String, Object> body = (Map<String, Object>) JSON.deserializeUntyped(res.getBody());
+            String signedOn = (String) body.get('completedDateTime');
+            String signedBy = signerNames((Map<String, Object>) body.get('recipients'));
+
+            List<Object> docs = (List<Object>) body.get('envelopeDocuments');
+            for (Object o : (docs == null ? new List<Object>() : docs)) {
+                Map<String, Object> d = (Map<String, Object>) o;
+                if ((String) d.get('type') != 'content') {
+                    continue;
+                }
+                String name = normalize((String) d.get('name'));
+                String key = isManagerCheque(name) ? MANAGER_CHEQUE_KEY : name;
+                if (!signed.containsKey(key)) { // newest completed envelope first
+                    signed.put(key, new Map<String, String>{
+                        'signedOn' => signedOn, 'signedBy' => signedBy, 'envelopeId' => envelopeId
+                    });
+                }
+            }
+        }
+        return signed;
+    }
+
+    private static String signerNames(Map<String, Object> recipients) {
+        List<String> names = new List<String>();
+        List<Object> signers = recipients == null ? null : (List<Object>) recipients.get('signers');
+        for (Object o : (signers == null ? new List<Object>() : signers)) {
+            Map<String, Object> s = (Map<String, Object>) o;
+            if (s.get('status') == 'completed' && String.isNotBlank((String) s.get('name'))) {
+                names.add((String) s.get('name'));
+            }
+        }
+        return String.join(names, ', ');
     }
 
     // ---------- helpers ----------

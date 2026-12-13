@@ -32,6 +32,16 @@ private class DocuSignSelectedDocumentsSenderTest {
             if (key == failOn) {
                 res.setStatusCode(400);
                 res.setBody('{"errorCode":"TEST_ERROR"}');
+            } else if (req.getMethod() == 'GET' && endpoint.contains('?include=')) {
+                // completed envelope: Loan Application Form + 2 cheque pages, signed by the customer
+                res.setBody('{"envelopeId":"' + endpoint.substringAfterLast('/envelopes/').substringBefore('?') + '",'
+                    + '"status":"completed","completedDateTime":"2026-12-13T07:55:00.0000000Z",'
+                    + '"envelopeDocuments":['
+                    + '{"documentId":"1","name":"Loan Application Form_ila.pdf","type":"content"},'
+                    + '{"documentId":"2","name":"BH2310061-ila_Manager\'s_Cheque_-_V5-ila.pdf","type":"content"},'
+                    + '{"documentId":"3","name":"BH2310061-ila_Manager\'s_Cheque_-_V5-ila.pdf","type":"content"},'
+                    + '{"documentId":"certificate","name":"Summary","type":"summary"}],'
+                    + '"recipients":{"signers":[{"recipientId":"1","name":"Test Customer","status":"completed"}]}}');
             } else if (req.getMethod() == 'GET' && endpoint.endsWith('/documents')) {
                 res.setBody('{"envelopeDocuments":['
                     + '{"documentId":"1","name":"Loan Application Form_ila.pdf","type":"content"},'
@@ -195,6 +205,41 @@ private class DocuSignSelectedDocumentsSenderTest {
             DocuSignSelectedDocumentsSender.normalize('ila_buraq_Manager\'s_Cheque.pdf')));
         System.assert(!DocuSignSelectedDocumentsSender.isManagerCheque(
             DocuSignSelectedDocumentsSender.normalize('Promissory Note - ila.pdf')));
+    }
+
+    @isTest
+    static void listsDocumentsAlreadySignedInCompletedEnvelopes() {
+        Id caseId = caseId();
+        insert new List<dfsle__EnvelopeStatus__c>{
+            new dfsle__EnvelopeStatus__c(dfsle__SourceId__c = caseId, dfsle__Status__c = 'Completed',
+                                         dfsle__DocuSignId__c = 'e14f2f4e-3e02-8889-81e6-909c45c40c68'),
+            // not completed: must not be checked
+            new dfsle__EnvelopeStatus__c(dfsle__SourceId__c = caseId, dfsle__Status__c = 'Delivered',
+                                         dfsle__DocuSignId__c = '92142452-c748-82fb-80aa-171888c20c1e')
+        };
+        DocuSignMock mock = new DocuSignMock();
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        Map<String, Map<String, String>> signed = DocuSignSelectedDocumentsSender.getAlreadySignedDocuments(caseId);
+        Test.stopTest();
+
+        System.assertEquals(1, mock.calls.size(), 'Only the completed envelope is checked');
+        System.assertEquals(2, signed.size(), 'Loan Application Form and the Manager\'s Cheque group');
+        Map<String, String> form = signed.get('loan application form_ila');
+        System.assertNotEquals(null, form);
+        System.assertEquals('2026-12-13T07:55:00.0000000Z', form.get('signedOn'));
+        System.assertEquals('Test Customer', form.get('signedBy'));
+        System.assertEquals('e14f2f4e-3e02-8889-81e6-909c45c40c68', form.get('envelopeId'));
+        System.assert(signed.containsKey(DocuSignSelectedDocumentsSender.MANAGER_CHEQUE_KEY));
+    }
+
+    @isTest
+    static void nothingSignedWithoutCompletedEnvelopes() {
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock());
+        Test.startTest();
+        System.assert(DocuSignSelectedDocumentsSender.getAlreadySignedDocuments(caseId()).isEmpty());
+        Test.stopTest();
     }
 
     @isTest

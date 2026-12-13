@@ -13,6 +13,7 @@ import getEnvelopeDocuments from '@salesforce/apex/DocuSignDocumentViewerControl
 import getDocumentFile from '@salesforce/apex/DocuSignDocumentViewerController.getDocumentFile';
 import createDraft from '@salesforce/apex/DocuSignSelectedDocumentsSender.createDraft';
 import sendSelectedDocuments from '@salesforce/apex/DocuSignSelectedDocumentsSender.sendSelectedDocuments';
+import getAlreadySignedDocuments from '@salesforce/apex/DocuSignSelectedDocumentsSender.getAlreadySignedDocuments';
 
 const POLL_INTERVAL_MS = 3000;
 const POLL_MAX_ATTEMPTS = 60; // about 3 minutes
@@ -47,6 +48,10 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     documentsEnvelopeId;
     documentsStatus;
     showDocuments = false;
+    // Confirmation pop-up of "Send to Customer by Email" (null = closed)
+    @track confirmDialog = null;
+    pendingSend = null;             // { names, includeCheques } sent when the user confirms
+    focusConfirm = false;
 
     isConnected = false;
     connectedCallback() {
@@ -213,7 +218,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     }
 
     closeDocuments() {
-        if (this.isBusy) {
+        if (this.isBusy || this.confirmDialog) {
             return; // a document is being fetched
         }
         this.showDocuments = false;
@@ -460,24 +465,91 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
             return;
         }
 
-        const labels = [...names];
-        if (includeCheques) {
-            const total = this.chequeGroup.children.length;
-            labels.push(`${MANAGER_CHEQUE_NAME} (${total} ${total === 1 ? 'page' : 'pages'})`);
-        }
-        const certificateTicked = this.documents.some((d) => d.selected && d.isCertificate);
-        const confirmed = await LightningConfirm.open({
-            label: 'Send selected documents to customer',
-            message: `DocuSign will email ${labels.length === 1 ? 'this document' : `these ${labels.length} documents`} `
-                + `to ${customer.name || 'the customer'} at ${customer.email} for signing: ${labels.join(', ')}.`
-                + (certificateTicked ? ' The Certificate of Completion is not sent; DocuSign creates a new one when the customer signs.' : '')
-                + ' Continue?',
-            theme: 'warning'
-        });
-        if (!confirmed) {
+        // Which of the ticked documents the customer has already signed (any Completed envelope of the Case)
+        let signed;
+        try {
+            this.loadingSpinner = true;
+            this.statusMessage = 'Checking which documents are already signed...';
+            signed = (await getAlreadySignedDocuments({ recordId: this.recordId })) || {};
+        } catch (error) {
+            this.handleError(error);
             return;
         }
+        this.loadingSpinner = false;
+        this.statusMessage = null;
 
+        const items = names.map((name) => this.confirmItem(name, name, signed[name.trim().toLowerCase()]));
+        if (includeCheques) {
+            const total = this.chequeGroup.children.length;
+            items.push(this.confirmItem(MANAGER_CHEQUE_KEY, `${MANAGER_CHEQUE_NAME} (${total} ${total === 1 ? 'page' : 'pages'})`,
+                signed[MANAGER_CHEQUE_KEY]));
+        }
+        const signedCount = items.filter((i) => i.isSigned).length;
+        let warning = null;
+        if (signedCount > 0) {
+            warning = signedCount === items.length
+                ? (items.length === 1 ? 'The customer has already signed this document.' : 'The customer has already signed these documents.')
+                : `The customer has already signed ${signedCount} of these ${items.length} documents (marked below).`;
+        }
+        this.pendingSend = { names, includeCheques };
+        this.confirmDialog = {
+            isWarning: signedCount > 0,
+            title: signedCount > 0 ? (signedCount === 1 && items.length === 1 ? 'Document already signed' : 'Documents already signed')
+                : 'Send selected documents to customer',
+            warning,
+            customerName: customer.name || 'the customer',
+            email: customer.email,
+            countText: items.length === 1 ? 'this document' : `these ${items.length} documents`,
+            items,
+            certificateTicked: this.documents.some((d) => d.selected && d.isCertificate),
+            question: signedCount > 0 ? 'Send for signing again?' : 'Continue?',
+            okLabel: signedCount > 0 ? 'Send again' : 'OK'
+        };
+        this.focusConfirm = true;
+    }
+
+    confirmItem(key, label, signedInfo) {
+        return {
+            key,
+            label,
+            isSigned: !!signedInfo,
+            signedOn: signedInfo ? signedInfo.signedOn : null,
+            signedByText: signedInfo && signedInfo.signedBy ? ` by ${signedInfo.signedBy}` : ''
+        };
+    }
+
+    renderedCallback() {
+        if (this.focusConfirm) {
+            const cancel = this.template.querySelector('.docs-confirm-cancel');
+            if (cancel) {
+                this.focusConfirm = false;
+                cancel.focus();
+            }
+        }
+    }
+
+    handleConfirmCancel() {
+        this.confirmDialog = null;
+        this.pendingSend = null;
+    }
+
+    handleConfirmKeydown(event) {
+        event.stopPropagation();
+        if (event.key === 'Escape') {
+            this.handleConfirmCancel();
+        }
+    }
+
+    handleConfirmOk() {
+        const pending = this.pendingSend;
+        this.confirmDialog = null;
+        this.pendingSend = null;
+        if (pending) {
+            this.sendSelected(pending.names, pending.includeCheques);
+        }
+    }
+
+    async sendSelected(names, includeCheques) {
         this.loadingSpinner = true;
         this.statusMessage = 'Preparing the documents in DocuSign...';
         try {

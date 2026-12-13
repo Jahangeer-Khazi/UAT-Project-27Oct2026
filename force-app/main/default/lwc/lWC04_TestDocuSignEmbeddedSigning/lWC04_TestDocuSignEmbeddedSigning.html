@@ -216,6 +216,66 @@
                     </div>
                 </section>
                 <div class="slds-backdrop slds-backdrop_open" role="presentation"></div>
+
+                <!-- Confirmation pop-up of "Send to Customer by Email" (on top of the documents window) -->
+                <template lwc:if={confirmDialog}>
+                    <section role="alertdialog" tabindex="-1" aria-modal="true" aria-labelledby="docs-confirm-heading"
+                             aria-describedby="docs-confirm-body" class="slds-modal slds-fade-in-open slds-modal_prompt docs-confirm"
+                             onkeydown={handleConfirmKeydown}>
+                        <div class="slds-modal__container docs-modal">
+                            <div class="slds-modal__header slds-theme_warning slds-theme_alert-texture">
+                                <h1 id="docs-confirm-heading" class="slds-text-heading_medium">
+                                    <template lwc:if={confirmDialog.isWarning}>
+                                        <lightning-icon icon-name="utility:warning" size="small" alternative-text="Warning"
+                                                        class="slds-m-right_x-small docs-confirm-icon"></lightning-icon>
+                                    </template>
+                                    {confirmDialog.title}
+                                </h1>
+                            </div>
+                            <div id="docs-confirm-body" class="slds-modal__content slds-p-around_medium docs-confirm-body">
+                                <template lwc:if={confirmDialog.warning}>
+                                    <div class="docs-confirm-warning">
+                                        <p class="docs-confirm-warning-title">{confirmDialog.warning}</p>
+                                        <p>
+                                            Sending creates a <strong>new</strong> DocuSign envelope: the customer will be asked to
+                                            <strong>sign new copies</strong> with today's loan details. The signed copies on the Case are not changed.
+                                        </p>
+                                    </div>
+                                </template>
+                                <p>
+                                    DocuSign will email {confirmDialog.countText} to <strong>{confirmDialog.customerName}</strong>
+                                    at <strong>{confirmDialog.email}</strong> for signing:
+                                </p>
+                                <ul class="slds-list_dotted slds-m-vertical_small">
+                                    <template for:each={confirmDialog.items} for:item="item">
+                                        <li key={item.key}>
+                                            {item.label}
+                                            <template lwc:if={item.isSigned}>
+                                                <span class="docs-confirm-signed">
+                                                    &nbsp;&mdash; signed
+                                                    <lightning-formatted-date-time value={item.signedOn} year="numeric" month="2-digit"
+                                                        day="2-digit" hour="2-digit" minute="2-digit"></lightning-formatted-date-time>{item.signedByText}
+                                                </span>
+                                            </template>
+                                        </li>
+                                    </template>
+                                </ul>
+                                <template lwc:if={confirmDialog.certificateTicked}>
+                                    <p class="slds-text-body_small slds-text-color_weak slds-m-bottom_small">
+                                        The Certificate of Completion is not sent; DocuSign creates a new one when the customer signs.
+                                    </p>
+                                </template>
+                                <p>{confirmDialog.question}</p>
+                            </div>
+                            <div class="slds-modal__footer">
+                                <lightning-button label="Cancel" onclick={handleConfirmCancel}
+                                                  class="slds-m-right_x-small docs-confirm-cancel"></lightning-button>
+                                <lightning-button label={confirmDialog.okLabel} variant="brand" onclick={handleConfirmOk}></lightning-button>
+                            </div>
+                        </div>
+                    </section>
+                    <div class="slds-backdrop slds-backdrop_open docs-confirm-backdrop" role="presentation"></div>
+                </template>
             </template>
 
             <template if:true={envelopeId}>
