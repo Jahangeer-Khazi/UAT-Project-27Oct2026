@@ -39,7 +39,10 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
 
     // View Documents table
     // [{ key, documentId, name, selected, isCertificate }] plus ONE Manager's Cheque group entry:
-    // { key: MANAGER_CHEQUE_KEY, isGroup: true, documentId (cheque 1), name, selected, expanded, children: [{ documentId, name }] }
+    // { key: MANAGER_CHEQUE_KEY, isGroup: true, documentId (cheque 1), name, selected, expanded,
+    //   children: [{ key, documentId, name, fileName, selected }] }
+    // Each cheque page can be ticked on its own (Preview / Download of that page). The group row is ticked only when
+    // ALL cheques are ticked, and only then are the cheques sent to the customer (all or none).
     @track documents = [];
     documentsEnvelopeId;
     documentsStatus;
@@ -255,9 +258,11 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         if (group) {
             const total = group.children.length;
             group.children = group.children.map((c, i) => ({
+                key: `cheque-${c.documentId}`,
                 documentId: c.documentId,
                 name: `Cheque ${i + 1} of ${total}`,
-                fileName: `${MANAGER_CHEQUE_NAME} ${i + 1} of ${total}`
+                fileName: `${MANAGER_CHEQUE_NAME} ${i + 1} of ${total}`,
+                selected: false
             }));
         }
         return entries;
@@ -282,11 +287,9 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
                 if (d.expanded) {
                     d.children.forEach((c) => {
                         rows.push({
-                            key: `cheque-${c.documentId}`,
+                            ...c,
                             isChild: true,
-                            documentId: c.documentId,
-                            name: c.name,
-                            actionsDisabled
+                            actionsDisabled: !c.selected || this.isBusy
                         });
                     });
                 }
@@ -331,26 +334,52 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
 
     get selectionSummary() {
         const count = this.documents.filter((d) => d.selected).length;
-        if (count === 0) {
-            return 'No documents selected';
-        }
+        const group = this.chequeGroup;
+        const chequesTicked = group ? group.children.filter((c) => c.selected).length : 0;
         let summary = count === 1 ? '1 document selected' : `${count} documents selected`;
+        if (count === 0) {
+            summary = 'No documents selected';
+        }
         if (this.sendChequeGroup) {
-            const total = this.chequeGroup.children.length;
+            const total = group.children.length;
             summary += ` (incl. ${total} Manager's Cheque ${total === 1 ? 'page' : 'pages'})`;
+        } else if (chequesTicked > 0) {
+            summary += ` · ${chequesTicked} of ${group.children.length} Manager's Cheques ticked for Preview / Download`
+                + ' (tick all to send them)';
         }
         return summary;
     }
 
+    // Ticking / unticking the Manager's Cheque row ticks / unticks every cheque page
     handleDocumentSelect(event) {
         const key = event.target.dataset.key;
         const checked = event.target.checked;
-        this.documents = this.documents.map((d) => (d.key === key ? { ...d, selected: checked } : d));
+        this.documents = this.documents.map((d) => (d.key === key ? this.withSelection(d, checked) : d));
+    }
+
+    // One cheque page; the group row is ticked only when all cheque pages are ticked
+    handleChequeSelect(event) {
+        const key = event.target.dataset.key;
+        const checked = event.target.checked;
+        this.documents = this.documents.map((d) => {
+            if (!d.isGroup) {
+                return d;
+            }
+            const children = d.children.map((c) => (c.key === key ? { ...c, selected: checked } : c));
+            return { ...d, children, selected: children.every((c) => c.selected) };
+        });
     }
 
     handleSelectAll(event) {
         const checked = event.target.checked;
-        this.documents = this.documents.map((d) => ({ ...d, selected: checked }));
+        this.documents = this.documents.map((d) => this.withSelection(d, checked));
+    }
+
+    withSelection(entry, checked) {
+        if (entry.isGroup) {
+            return { ...entry, selected: checked, children: entry.children.map((c) => ({ ...c, selected: checked })) };
+        }
+        return { ...entry, selected: checked };
     }
 
     handleToggleGroup() {
@@ -371,7 +400,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
             if (d.isGroup) {
                 const page = d.children.find((c) => c.documentId === documentId);
                 if (page) {
-                    return { documentId, name: page.fileName, selected: d.selected };
+                    return { documentId, name: page.fileName, selected: page.selected };
                 }
             } else if (d.documentId === documentId) {
                 return d;
@@ -469,7 +498,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
             }
             this.loadingSpinner = false;
             this.statusMessage = null;
-            this.documents = this.documents.map((d) => ({ ...d, selected: false }));
+            this.documents = this.documents.map((d) => this.withSelection(d, false));
             this.showToast('Documents sent', result.message, 'success');
         } catch (error) {
             this.handleError(error);

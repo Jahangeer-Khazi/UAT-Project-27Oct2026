@@ -114,7 +114,17 @@
                                             <template lwc:if={row.isChild}>
                                                 <tr key={row.key} class="docs-child-row">
                                                     <td class="docs-col-sno"></td>
-                                                    <td class="docs-col-select"></td>
+                                                    <td class="docs-col-select">
+                                                        <lightning-input
+                                                            type="checkbox"
+                                                            variant="label-hidden"
+                                                            label={row.fileName}
+                                                            data-key={row.key}
+                                                            checked={row.selected}
+                                                            disabled={isBusy}
+                                                            onchange={handleChequeSelect}>
+                                                        </lightning-input>
+                                                    </td>
                                                     <td class="docs-child-name">
                                                         <div class="slds-truncate" title={row.name}>{row.name}</div>
                                                     </td>
