@@ -15,10 +15,7 @@
     width: 15rem;
 }
 
-/* Manager's Cheque group row and its cheque pages */
-.docs-group-row td {
-    font-weight: 600;
-}
+/* Manager's Cheque cheque pages */
 
 .docs-child-row td {
     background: #f8fbff;
