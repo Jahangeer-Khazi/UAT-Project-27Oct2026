@@ -208,6 +208,7 @@ private class DocuSignDocumentViewerControllerTest {
         Id signedId = addCaseFile(caseId, 'Loan Application Form_ila', 'pdf');
         addCaseFile(caseId, 'Customer passport', 'pdf');            // not a DocuSign document
         addCaseFile(caseId, 'Loan Application Form photo', 'png'); // not a PDF
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
 
         Test.startTest();
         Map<String, Object> result = DocuSignDocumentViewerController.getSignedDocuments(caseId);
@@ -255,5 +256,50 @@ private class DocuSignDocumentViewerControllerTest {
         Map<String, Object> result = DocuSignDocumentViewerController.getSignedDocuments(getCase().Id);
         System.assertEquals(false, result.get('hasEnvelope'));
         System.assertEquals(false, result.get('signed'));
+    }
+
+    private static List<String> signedNames(Id caseId) {
+        List<String> names = new List<String>();
+        for (Object o : (List<Object>) DocuSignDocumentViewerController.getSignedDocuments(caseId).get('documents')) {
+            names.add((String) ((Map<String, Object>) o).get('name'));
+        }
+        return names;
+    }
+
+    @isTest
+    static void ordersSignedFilesLikeTheEnvelope() {
+        Id caseId = getCase().Id;
+        update new dfsle__EnvelopeStatus__c(Id = [SELECT Id FROM dfsle__EnvelopeStatus__c LIMIT 1].Id,
+                                            dfsle__Status__c = 'Completed');
+        addCaseFile(caseId, 'CertificateOfCompletion_' + ENVELOPE_ID, 'pdf');
+        addCaseFile(caseId, 'Tax Invoice', 'pdf');                 // not in the envelope
+        addCaseFile(caseId, 'Promissory Note', 'pdf');
+        addCaseFile(caseId, 'Loan Application Form_ila', 'pdf');
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(200)); // envelope: Loan Application Form_ila, Promissory Note
+
+        Test.startTest();
+        List<String> names = signedNames(caseId);
+        Test.stopTest();
+
+        System.assertEquals(new List<String>{ 'Loan Application Form_ila', 'Promissory Note', 'Tax Invoice',
+                                              'CertificateOfCompletion_' + ENVELOPE_ID }, names,
+            'Envelope documents in envelope order, then other files, then the certificate');
+    }
+
+    @isTest
+    static void signedFilesStillShownWhenDocuSignFails() {
+        Id caseId = getCase().Id;
+        update new dfsle__EnvelopeStatus__c(Id = [SELECT Id FROM dfsle__EnvelopeStatus__c LIMIT 1].Id,
+                                            dfsle__Status__c = 'Completed');
+        addCaseFile(caseId, 'CertificateOfCompletion_' + ENVELOPE_ID, 'pdf');
+        addCaseFile(caseId, 'Promissory Note', 'pdf');
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(500));
+
+        Test.startTest();
+        List<String> names = signedNames(caseId);
+        Test.stopTest();
+
+        System.assertEquals(2, names.size(), 'A DocuSign error must not hide the signed documents');
+        System.assertEquals('CertificateOfCompletion_' + ENVELOPE_ID, names[1], 'The certificate is still last');
     }
 }

@@ -21,13 +21,18 @@ public without sharing class DocuSignDocumentViewerController {
     public static final String CERTIFICATE_NAME = 'Certificate of Completion';
     // DocuSign status of an envelope the customer has finished signing
     public static final String SIGNED_STATUS = 'Completed';
+    // Order of the signed files: envelope documents (0, 1, 2, ...), then other files, then the certificate
+    private static final Integer NOT_IN_ENVELOPE_POSITION = 100000;
+    private static final Integer CERTIFICATE_POSITION = 100001;
+    private static final String CERTIFICATE_FILE_KEYWORD = 'certificateofcompletion';
 
     /**
      * @description  For View Documents: the customer-signed documents of the Case.
      *               Looks at the Case's latest SENT / DELIVERED / COMPLETED envelope:
      *               - none            -> hasEnvelope false (nothing was sent to the customer yet);
      *               - not Completed   -> signed false (the customer has not finished signing);
-     *               - Completed       -> signed true, with the signed PDF files on the Case (newest first).
+     *               - Completed       -> signed true, with the signed PDF files on the Case, in the order of the
+     *                                    envelope's documents in DocuSign (see orderLikeEnvelope).
      * @return       hasEnvelope, envelopeId, status, signed, documents [{ contentDocumentId, name, receivedOn }].
      **/
     @AuraEnabled
@@ -55,12 +60,12 @@ public without sharing class DocuSignDocumentViewerController {
             return result;
         }
         result.put('signed', true);
-        result.put('documents', signedFiles(recordId));
+        result.put('documents', signedFiles(recordId, latest[0].dfsle__DocuSignId__c));
         return result;
     }
 
-    // PDF files on the Case whose title contains one of the DocuSign file keywords, newest first.
-    private static List<Map<String, Object>> signedFiles(Id recordId) {
+    // PDF files on the Case whose title contains one of the DocuSign file keywords, in envelope order.
+    private static List<Map<String, Object>> signedFiles(Id recordId, String envelopeId) {
         List<String> keywords = new List<String>();
         for (String word : System.Label.Loans_DocuSignFilesKeywords.split(';')) {
             if (String.isNotBlank(word)) {
@@ -85,6 +90,9 @@ public without sharing class DocuSignDocumentViewerController {
                 }
             }
         }
+        if (!files.isEmpty()) {
+            orderLikeEnvelope(files, envelopeId);
+        }
         files.sort();
         List<Map<String, Object>> documents = new List<Map<String, Object>>();
         for (SignedFile f : files) {
@@ -95,12 +103,57 @@ public without sharing class DocuSignDocumentViewerController {
         return documents;
     }
 
-    // Newest file first; files received at the same time in title order.
+    /**
+     * @description  Gives each file the position of its document in the envelope, as DocuSign lists them
+     *               (GET /envelopes/{id}/documents, one read-only call). The file title is the document name
+     *               without ".pdf". Files of documents that are not in this envelope (e.g. copies from an earlier
+     *               signing) come after the envelope's documents, and the Certificate of Completion comes last,
+     *               as in DocuSign. If DocuSign cannot be reached, every file keeps the same position, so the list
+     *               falls back to newest first: the signed documents are still shown.
+     **/
+    @TestVisible
+    private static void orderLikeEnvelope(List<SignedFile> files, String envelopeId) {
+        Map<String, Integer> positions = new Map<String, Integer>();
+        try {
+            HttpResponse res = callDocuSign(envelopeId, '/documents');
+            if (res.getStatusCode() == 200) {
+                List<Object> docs = (List<Object>) ((Map<String, Object>) JSON.deserializeUntyped(res.getBody()))
+                    .get('envelopeDocuments');
+                for (Object o : (docs == null ? new List<Object>() : docs)) {
+                    Map<String, Object> d = (Map<String, Object>) o;
+                    String key = orderKey((String) d.get('name'));
+                    if ((String) d.get('type') == 'content' && !positions.containsKey(key)) {
+                        positions.put(key, positions.size());
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.debug(LoggingLevel.WARN, 'Signed documents shown newest first; envelope order not read: ' + e.getMessage());
+        }
+        for (SignedFile f : files) {
+            String key = orderKey(f.name);
+            if (key.replace(' ', '').contains(CERTIFICATE_FILE_KEYWORD)) {
+                f.position = CERTIFICATE_POSITION;
+            } else if (positions.containsKey(key)) {
+                f.position = positions.get(key);
+            } else {
+                f.position = NOT_IN_ENVELOPE_POSITION;
+            }
+        }
+    }
+
+    private static String orderKey(String name) {
+        String key = name == null ? '' : name.trim().toLowerCase();
+        return key.endsWith('.pdf') ? key.left(key.length() - 4).trim() : key;
+    }
+
+    // Envelope order first; the same document received more than once: newest first, then title order.
     @TestVisible
     private class SignedFile implements Comparable {
         @TestVisible Id contentDocumentId;
         @TestVisible String name;
         @TestVisible Datetime receivedOn;
+        @TestVisible Integer position = NOT_IN_ENVELOPE_POSITION;
         @TestVisible SignedFile(Id contentDocumentId, String name, Datetime receivedOn) {
             this.contentDocumentId = contentDocumentId;
             this.name = name;
@@ -108,6 +161,9 @@ public without sharing class DocuSignDocumentViewerController {
         }
         public Integer compareTo(Object other) {
             SignedFile o = (SignedFile) other;
+            if (position != o.position) {
+                return position < o.position ? -1 : 1;
+            }
             if (receivedOn != o.receivedOn) {
                 return receivedOn > o.receivedOn ? -1 : 1;
             }
