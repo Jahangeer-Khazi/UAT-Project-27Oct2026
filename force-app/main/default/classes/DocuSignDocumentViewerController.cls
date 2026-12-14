@@ -25,14 +25,17 @@ public without sharing class DocuSignDocumentViewerController {
     private static final Integer NOT_IN_ENVELOPE_POSITION = 100000;
     private static final Integer CERTIFICATE_POSITION = 100001;
     private static final String CERTIFICATE_FILE_KEYWORD = 'certificateofcompletion';
+    // Files of one signing reach CRM within a few minutes; an older copy of the same document is from an earlier signing
+    private static final Integer SAME_SIGNING_MINUTES = 10;
 
     /**
      * @description  For View Documents: the customer-signed documents of the Case.
      *               Looks at the Case's latest SENT / DELIVERED / COMPLETED envelope:
      *               - none            -> hasEnvelope false (nothing was sent to the customer yet);
      *               - not Completed   -> signed false (the customer has not finished signing);
-     *               - Completed       -> signed true, with the signed PDF files on the Case, in the order of the
-     *                                    envelope's documents in DocuSign (see orderLikeEnvelope).
+     *               - Completed       -> signed true, with the LATEST signed copy of each document on the Case
+     *                                    (see latestCopies), in the order of the envelope's documents in DocuSign
+     *                                    (see orderLikeEnvelope).
      * @return       hasEnvelope, envelopeId, status, signed, documents [{ contentDocumentId, name, receivedOn }].
      **/
     @AuraEnabled
@@ -64,7 +67,8 @@ public without sharing class DocuSignDocumentViewerController {
         return result;
     }
 
-    // PDF files on the Case whose title contains one of the DocuSign file keywords, in envelope order.
+    // Latest signed copy of each PDF file on the Case whose title contains one of the DocuSign file keywords,
+    // in envelope order.
     private static List<Map<String, Object>> signedFiles(Id recordId, String envelopeId) {
         List<String> keywords = new List<String>();
         for (String word : System.Label.Loans_DocuSignFilesKeywords.split(';')) {
@@ -91,7 +95,8 @@ public without sharing class DocuSignDocumentViewerController {
             }
         }
         if (!files.isEmpty()) {
-            orderLikeEnvelope(files, envelopeId);
+            Map<String, Integer> copiesPerSigning = orderLikeEnvelope(files, envelopeId);
+            files = latestCopies(files, copiesPerSigning, envelopeId);
         }
         files.sort();
         List<Map<String, Object>> documents = new List<Map<String, Object>>();
@@ -110,24 +115,33 @@ public without sharing class DocuSignDocumentViewerController {
      *               signing) come after the envelope's documents, and the Certificate of Completion comes last,
      *               as in DocuSign. If DocuSign cannot be reached, every file keeps the same position, so the list
      *               falls back to newest first: the signed documents are still shown.
+     * @return       How many documents of each name the envelope holds (e.g. 28 for the Manager's Cheque pages,
+     *               which all have the same name), or null when DocuSign could not be read.
      **/
     @TestVisible
-    private static void orderLikeEnvelope(List<SignedFile> files, String envelopeId) {
+    private static Map<String, Integer> orderLikeEnvelope(List<SignedFile> files, String envelopeId) {
         Map<String, Integer> positions = new Map<String, Integer>();
+        Map<String, Integer> counts;
         try {
             HttpResponse res = callDocuSign(envelopeId, '/documents');
             if (res.getStatusCode() == 200) {
+                counts = new Map<String, Integer>();
                 List<Object> docs = (List<Object>) ((Map<String, Object>) JSON.deserializeUntyped(res.getBody()))
                     .get('envelopeDocuments');
                 for (Object o : (docs == null ? new List<Object>() : docs)) {
                     Map<String, Object> d = (Map<String, Object>) o;
                     String key = orderKey((String) d.get('name'));
-                    if ((String) d.get('type') == 'content' && !positions.containsKey(key)) {
+                    if ((String) d.get('type') != 'content') {
+                        continue;
+                    }
+                    if (!positions.containsKey(key)) {
                         positions.put(key, positions.size());
                     }
+                    counts.put(key, (counts.containsKey(key) ? counts.get(key) : 0) + 1);
                 }
             }
         } catch (Exception e) {
+            counts = null;
             System.debug(LoggingLevel.WARN, 'Signed documents shown newest first; envelope order not read: ' + e.getMessage());
         }
         for (SignedFile f : files) {
@@ -140,6 +154,55 @@ public without sharing class DocuSignDocumentViewerController {
                 f.position = NOT_IN_ENVELOPE_POSITION;
             }
         }
+        return counts;
+    }
+
+    /**
+     * @description  When the customer has signed the same document more than once, keeps only the copy (or copies)
+     *               of the LATEST signing:
+     *               - Certificate of Completion: one, the certificate of the current envelope (its title holds the
+     *                 envelope id), otherwise the newest one.
+     *               - A document of the current envelope: the newest N files of that name, where N is how many
+     *                 documents of that name the envelope holds (1 normally, 28 for 28 Manager's Cheque pages).
+     *               - Any document: only files received within SAME_SIGNING_MINUTES of its newest copy, so an
+     *                 older signing is never mixed in (this alone is used when DocuSign could not be read).
+     **/
+    @TestVisible
+    private static List<SignedFile> latestCopies(List<SignedFile> files, Map<String, Integer> copiesPerSigning,
+                                                 String envelopeId) {
+        Map<String, List<SignedFile>> byDocument = new Map<String, List<SignedFile>>();
+        for (SignedFile f : files) {
+            String key = f.position == CERTIFICATE_POSITION ? CERTIFICATE_FILE_KEYWORD : orderKey(f.name);
+            if (!byDocument.containsKey(key)) {
+                byDocument.put(key, new List<SignedFile>());
+            }
+            byDocument.get(key).add(f);
+        }
+        List<SignedFile> latest = new List<SignedFile>();
+        for (String key : byDocument.keySet()) {
+            List<SignedFile> copies = byDocument.get(key);
+            copies.sort(); // same position: newest first
+            if (key == CERTIFICATE_FILE_KEYWORD) {
+                SignedFile pick = copies[0];
+                for (SignedFile c : copies) {
+                    if (String.isNotBlank(envelopeId) && c.name.toLowerCase().contains(envelopeId.toLowerCase())) {
+                        pick = c;
+                        break;
+                    }
+                }
+                latest.add(pick);
+                continue;
+            }
+            Integer keep = (copiesPerSigning != null && copiesPerSigning.containsKey(key))
+                ? copiesPerSigning.get(key) : copies.size();
+            Datetime signingStart = copies[0].receivedOn.addMinutes(-SAME_SIGNING_MINUTES);
+            for (Integer i = 0; i < copies.size() && i < keep; i++) {
+                if (copies[i].receivedOn >= signingStart) {
+                    latest.add(copies[i]);
+                }
+            }
+        }
+        return latest;
     }
 
     private static String orderKey(String name) {

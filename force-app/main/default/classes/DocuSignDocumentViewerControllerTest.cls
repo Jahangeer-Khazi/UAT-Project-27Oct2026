@@ -302,4 +302,68 @@ private class DocuSignDocumentViewerControllerTest {
         System.assertEquals(2, names.size(), 'A DocuSign error must not hide the signed documents');
         System.assertEquals('CertificateOfCompletion_' + ENVELOPE_ID, names[1], 'The certificate is still last');
     }
+
+    // ---------- latest signed copy only ----------
+
+    private static final String CHEQUE = 'ila_Manager\'s_Cheque_-_V5-ila';
+
+    private static DocuSignDocumentViewerController.SignedFile file(String name, Datetime receivedOn, Integer position) {
+        DocuSignDocumentViewerController.SignedFile f = new DocuSignDocumentViewerController.SignedFile(null, name, receivedOn);
+        f.position = position;
+        return f;
+    }
+
+    // Names of the kept files (" (old)" for a copy of an earlier signing), sorted so the check ignores order
+    private static List<String> describe(List<DocuSignDocumentViewerController.SignedFile> files) {
+        List<String> out = new List<String>();
+        for (DocuSignDocumentViewerController.SignedFile f : files) {
+            out.add(f.name + (f.receivedOn < Datetime.now().addDays(-1) ? ' (old)' : ''));
+        }
+        out.sort();
+        return out;
+    }
+
+    private static List<String> sorted(List<String> names) {
+        names.sort();
+        return names;
+    }
+
+    @isTest
+    static void keepsOnlyTheLatestSignedCopies() {
+        Datetime now = Datetime.now();
+        Datetime old = now.addDays(-3);
+        List<DocuSignDocumentViewerController.SignedFile> files = new List<DocuSignDocumentViewerController.SignedFile>{
+            file('Promissory Note', old, 0),
+            file('Promissory Note', now, 0),
+            file(CHEQUE, old, 1), file(CHEQUE, old, 1),
+            file(CHEQUE, now, 1), file(CHEQUE, now.addSeconds(5), 1),
+            file('CertificateOfCompletion_' + PARTIAL_ENVELOPE_ID, old, 100001),
+            file('CertificateOfCompletion_' + ENVELOPE_ID, now, 100001)
+        };
+        Map<String, Integer> copiesPerSigning = new Map<String, Integer>{ 'promissory note' => 1, CHEQUE.toLowerCase() => 2 };
+
+        List<String> kept = describe(DocuSignDocumentViewerController.latestCopies(files, copiesPerSigning, ENVELOPE_ID));
+
+        System.assertEquals(sorted(new List<String>{ 'Promissory Note', CHEQUE, CHEQUE, 'CertificateOfCompletion_' + ENVELOPE_ID }), kept,
+            'Only the latest signing: one Promissory Note, both cheque pages, the current certificate');
+    }
+
+    @isTest
+    static void keepsTheLatestSigningWhenDocuSignCannotBeRead() {
+        Datetime now = Datetime.now();
+        Datetime old = now.addDays(-3);
+        List<DocuSignDocumentViewerController.SignedFile> files = new List<DocuSignDocumentViewerController.SignedFile>{
+            file('Promissory Note', old, 100000),
+            file('Promissory Note', now, 100000),
+            file(CHEQUE, old, 100000),
+            file(CHEQUE, now, 100000), file(CHEQUE, now.addSeconds(5), 100000),
+            file('CertificateOfCompletion_' + ENVELOPE_ID, now, 100001),
+            file('CertificateOfCompletion_' + PARTIAL_ENVELOPE_ID, now.addMinutes(1), 100001)
+        };
+
+        List<String> kept = describe(DocuSignDocumentViewerController.latestCopies(files, null, ENVELOPE_ID));
+
+        System.assertEquals(sorted(new List<String>{ CHEQUE, CHEQUE, 'Promissory Note', 'CertificateOfCompletion_' + ENVELOPE_ID }), kept,
+            'Files of the latest signing only, and the certificate of the current envelope');
+    }
 }
