@@ -1,16 +1,79 @@
 import { api } from 'lwc';
 import LightningModal from 'lightning/modal';
 
+// Space around the viewer when it is not maximized
+const MARGIN_TOP_PX = 16;
+const MARGIN_SIDE_SHARE = 0.03; // of the screen width
+
 /**
- * Full-screen window with one PDF (the combined signed documents of newLoanDocusignDocs): Download, Maximize / Restore
- * and Close (or Esc).
+ * Full-screen window with one PDF (the combined signed documents of newLoanDocusignDocs): Download, Open in new tab,
+ * Maximize / Restore and Close (or Esc).
  * Opened with NewLoanDocusignDocsPdfViewer.open({ size: 'full', label, description, pdfBlob, fileName }).
+ *
+ * The standard modal body is too short for a PDF, so the viewer covers the screen itself (position: fixed).
+ * Inside a Salesforce modal, "fixed" is measured from the modal's frame, not from the screen. The viewer therefore
+ * measures where that frame starts and places itself in SCREEN coordinates (see viewerStyle).
  */
 export default class NewLoanDocusignDocsPdfViewer extends LightningModal {
     @api pdfBlob;
     @api fileName;
     pdfUrl;
     maximized = false;
+    measured = false;
+    originX = 0;   // where "left: 0" of the viewer is on the screen
+    originY = 0;   // where "top: 0" of the viewer is on the screen
+    screenWidth = window.innerWidth;
+    screenHeight = window.innerHeight;
+    resizeHandler;
+    remeasureTimer;
+
+    connectedCallback() {
+        if (this.pdfBlob) {
+            this.pdfUrl = URL.createObjectURL(this.pdfBlob);
+        }
+        this.resizeHandler = () => this.remeasure();
+        window.addEventListener('resize', this.resizeHandler);
+        // The modal opens with a short animation: measure again once it has settled
+        // eslint-disable-next-line @lwc/lwc/no-async-operation
+        this.remeasureTimer = setTimeout(() => this.remeasure(), 400);
+    }
+
+    disconnectedCallback() {
+        window.removeEventListener('resize', this.resizeHandler);
+        clearTimeout(this.remeasureTimer);
+        if (this.pdfUrl) {
+            URL.revokeObjectURL(this.pdfUrl);
+        }
+    }
+
+    renderedCallback() {
+        if (!this.measured) {
+            // Rendered at left: 0 / top: 0 (hidden): its position on the screen is the frame's origin
+            const viewer = this.template.querySelector('.pdf-viewer');
+            if (viewer) {
+                const rect = viewer.getBoundingClientRect();
+                this.originX = rect.left;
+                this.originY = rect.top;
+                this.measured = true;
+            }
+        }
+    }
+
+    remeasure() {
+        this.screenWidth = window.innerWidth;
+        this.screenHeight = window.innerHeight;
+        this.measured = false;
+    }
+
+    get viewerStyle() {
+        if (!this.measured) {
+            return 'left: 0; top: 0; width: 10px; height: 10px; visibility: hidden;';
+        }
+        const marginX = this.maximized ? 0 : Math.round(this.screenWidth * MARGIN_SIDE_SHARE);
+        const marginY = this.maximized ? 0 : MARGIN_TOP_PX;
+        return `left: ${marginX - this.originX}px; top: ${marginY - this.originY}px; `
+            + `width: ${this.screenWidth - 2 * marginX}px; height: ${this.screenHeight - 2 * marginY}px;`;
+    }
 
     get viewerClass() {
         return `pdf-viewer${this.maximized ? ' pdf-maximized' : ''}`;
@@ -28,15 +91,11 @@ export default class NewLoanDocusignDocsPdfViewer extends LightningModal {
         this.maximized = !this.maximized;
     }
 
-    connectedCallback() {
-        if (this.pdfBlob) {
-            this.pdfUrl = URL.createObjectURL(this.pdfBlob);
-        }
-    }
-
-    disconnectedCallback() {
-        if (this.pdfUrl) {
-            URL.revokeObjectURL(this.pdfUrl);
+    // The PDF in a browser tab of its own (full window, independent of Salesforce)
+    handleOpenInTab() {
+        const tab = window.open(this.pdfUrl, '_blank');
+        if (!tab) {
+            this.handleDownload();
         }
     }
 
@@ -57,6 +116,7 @@ export default class NewLoanDocusignDocsPdfViewer extends LightningModal {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        // eslint-disable-next-line @lwc/lwc/no-async-operation
         setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
 }

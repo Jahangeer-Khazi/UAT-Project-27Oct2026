@@ -1,7 +1,7 @@
 <template>
     <!-- The viewer covers the screen itself (fixed position): the standard modal body is too short for a PDF -->
     <lightning-modal-body>
-        <div class={viewerClass}>
+        <div class={viewerClass} style={viewerStyle}>
             <div class="pdf-header">
                 <div class="pdf-heading">
                     <h1 class="slds-text-heading_small slds-truncate" title={label}>{label}</h1>
@@ -10,6 +10,9 @@
                 <div class="pdf-actions">
                     <lightning-button label="Download" variant="brand" icon-name="utility:download"
                         onclick={handleDownload} class="slds-m-right_small"></lightning-button>
+                    <lightning-button-icon icon-name="utility:new_window" variant="border-filled" size="medium"
+                        alternative-text="Open in new tab" title="Open in new tab" onclick={handleOpenInTab}
+                        class="slds-m-right_x-small"></lightning-button-icon>
                     <lightning-button-icon icon-name={maximizeIcon} variant="border-filled" size="medium"
                         alternative-text={maximizeLabel} title={maximizeLabel} onclick={toggleMaximize}
                         class="slds-m-right_x-small"></lightning-button-icon>
