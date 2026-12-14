@@ -1,13 +1,25 @@
 <template>
-    <lightning-modal-header label={label}>
-        <p class="slds-text-body_small slds-text-color_weak">{description}</p>
-    </lightning-modal-header>
+    <!-- The viewer covers the screen itself (fixed position): the standard modal body is too short for a PDF -->
     <lightning-modal-body>
-        <iframe src={pdfUrl} title={fileName} class="pdf-frame"></iframe>
+        <div class={viewerClass}>
+            <div class="pdf-header">
+                <div class="pdf-heading">
+                    <h1 class="slds-text-heading_small slds-truncate" title={label}>{label}</h1>
+                    <p class="slds-text-body_small slds-text-color_weak">{description}</p>
+                </div>
+                <div class="pdf-actions">
+                    <lightning-button label="Download" variant="brand" icon-name="utility:download"
+                        onclick={handleDownload} class="slds-m-right_small"></lightning-button>
+                    <lightning-button-icon icon-name={maximizeIcon} variant="border-filled" size="medium"
+                        alternative-text={maximizeLabel} title={maximizeLabel} onclick={toggleMaximize}
+                        class="slds-m-right_x-small"></lightning-button-icon>
+                    <lightning-button-icon icon-name="utility:close" variant="border-filled" size="medium"
+                        alternative-text="Close" title="Close" onclick={handleClose}></lightning-button-icon>
+                </div>
+            </div>
+            <div class="pdf-body">
+                <iframe src={pdfUrl} title={fileName} class="pdf-frame"></iframe>
+            </div>
+        </div>
     </lightning-modal-body>
-    <lightning-modal-footer>
-        <lightning-button label="Download" variant="brand" icon-name="utility:download"
-            onclick={handleDownload} class="slds-m-right_x-small"></lightning-button>
-        <lightning-button label="Close" onclick={handleClose}></lightning-button>
-    </lightning-modal-footer>
 </template>

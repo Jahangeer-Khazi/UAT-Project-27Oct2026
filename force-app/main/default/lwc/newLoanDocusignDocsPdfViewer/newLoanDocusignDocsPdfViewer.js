@@ -2,13 +2,31 @@ import { api } from 'lwc';
 import LightningModal from 'lightning/modal';
 
 /**
- * Full-screen window with one PDF (the combined signed documents of newLoanDocusignDocs) and a Download button.
+ * Full-screen window with one PDF (the combined signed documents of newLoanDocusignDocs): Download, Maximize / Restore
+ * and Close (or Esc).
  * Opened with NewLoanDocusignDocsPdfViewer.open({ size: 'full', label, description, pdfBlob, fileName }).
  */
 export default class NewLoanDocusignDocsPdfViewer extends LightningModal {
     @api pdfBlob;
     @api fileName;
     pdfUrl;
+    maximized = false;
+
+    get viewerClass() {
+        return `pdf-viewer${this.maximized ? ' pdf-maximized' : ''}`;
+    }
+
+    get maximizeIcon() {
+        return this.maximized ? 'utility:contract' : 'utility:expand';
+    }
+
+    get maximizeLabel() {
+        return this.maximized ? 'Restore' : 'Maximize';
+    }
+
+    toggleMaximize() {
+        this.maximized = !this.maximized;
+    }
 
     connectedCallback() {
         if (this.pdfBlob) {
