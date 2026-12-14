@@ -85,7 +85,7 @@
     background: #f3f9ff;
 }
 
-/* Preview All: the combined PDF, above the documents window */
+/* Preview All: the combined PDF, above the documents window, filling the screen */
 .docs-pdf {
     z-index: 9101;
 }
@@ -94,9 +94,50 @@
     z-index: 9100;
 }
 
-.docs-pdf-body {
+.docs-pdf-container {
+    width: 94vw;
+    max-width: none;
+    height: 100vh;
+    padding: 1rem 0;
+    display: flex;
+    flex-direction: column;
+}
+
+/* Maximize: the whole screen, no margins */
+.docs-pdf-container.docs-pdf-maximized {
+    width: 100vw;
     padding: 0;
-    height: 75vh;
+}
+
+.docs-pdf-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.5rem 1rem;
+    background: #ffffff;
+    border-bottom: 1px solid #c9c9c9;
+    border-radius: 0.25rem 0.25rem 0 0;
+}
+
+.docs-pdf-maximized .docs-pdf-header {
+    border-radius: 0;
+}
+
+.docs-pdf-heading {
+    min-width: 0;
+    margin-right: 1rem;
+}
+
+.docs-pdf-actions {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.docs-pdf-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    background: #525659;
 }
 
 .docs-pdf-frame {

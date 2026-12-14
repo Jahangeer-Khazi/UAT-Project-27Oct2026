@@ -52,6 +52,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     combinedPdfBlob;                // the same PDF, for the preview window's Download button
     combinedPdfTitle;
     showCombinedPreview = false;
+    combinedMaximized = false;      // Maximize: the PDF window covers the whole screen, without margins
     showDocuments = false;
 
     isConnected = false;
@@ -396,8 +397,25 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         }
     }
 
+    get combinedContainerClass() {
+        return `slds-modal__container docs-modal docs-pdf-container${this.combinedMaximized ? ' docs-pdf-maximized' : ''}`;
+    }
+
+    get maximizeIcon() {
+        return this.combinedMaximized ? 'utility:contract' : 'utility:expand';
+    }
+
+    get maximizeLabel() {
+        return this.combinedMaximized ? 'Restore' : 'Maximize';
+    }
+
+    toggleCombinedMaximize() {
+        this.combinedMaximized = !this.combinedMaximized;
+    }
+
     closeCombinedPreview() {
         this.showCombinedPreview = false;
+        this.combinedMaximized = false;
         this.releaseCombinedPdf();
     }
 
