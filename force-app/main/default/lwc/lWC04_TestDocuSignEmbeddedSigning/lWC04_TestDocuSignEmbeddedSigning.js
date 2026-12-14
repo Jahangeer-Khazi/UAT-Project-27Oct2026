@@ -10,6 +10,9 @@ import sendEnvelopeToCustomerEmail from '@salesforce/apex/EmbeddedSigningControl
 import startPackDownload from '@salesforce/apex/EmbeddedSigningController.startPackDownload';
 import getPackDownloadStatus from '@salesforce/apex/EmbeddedSigningController.getPackDownloadStatus';
 import getSignedDocuments from '@salesforce/apex/DocuSignDocumentViewerController.getSignedDocuments';
+import getSignedFileContent from '@salesforce/apex/DocuSignDocumentViewerController.getSignedFileContent';
+import { loadScript } from 'lightning/platformResourceLoader';
+import PDF_LIB from '@salesforce/resourceUrl/pdfMergeLibrary'; // pdf-lib, already used by documentPreviewAndDownload
 
 const POLL_INTERVAL_MS = 3000;
 const POLL_MAX_ATTEMPTS = 60; // about 3 minutes
@@ -42,6 +45,13 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     documentsEnvelopeId;
     documentsStatus;
     documentsNotice;                // message shown instead of the table (nothing signed yet, ...)
+    documentsCaseNumber;
+    // Preview All / Download All: the ticked documents joined into one PDF
+    pdfLib;                         // window.PDFLib once the static resource is loaded
+    combinedPdfUrl;                 // blob: URL of the combined PDF shown in the preview window
+    combinedPdfBlob;                // the same PDF, for the preview window's Download button
+    combinedPdfTitle;
+    showCombinedPreview = false;
     showDocuments = false;
 
     isConnected = false;
@@ -50,6 +60,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     }
 
     disconnectedCallback() {
+        this.releaseCombinedPdf();
         // stops any pack-download polling when the user leaves the page
         this.isConnected = false;
     }
@@ -202,6 +213,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
             this.stopProcessing();
             this.documentsEnvelopeId = result.envelopeId;
             this.documentsStatus = result.status;
+            this.documentsCaseNumber = result.caseNumber;
             this.documents = this.buildDocumentEntries(result.documents || []);
             this.documentsNotice = this.signedNotice(result);
             this.showDocuments = true;
@@ -234,13 +246,14 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         if (this.isBusy) {
             return; // a document is being opened
         }
+        this.closeCombinedPreview();
         this.showDocuments = false;
         this.documents = [];
         this.documentsNotice = null;
     }
 
     handleModalKeydown(event) {
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' && !this.showCombinedPreview) {
             this.closeDocuments();
         }
     }
@@ -333,6 +346,143 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
 
     get allSelected() {
         return this.documents.length > 0 && this.documents.every((d) => d.selected);
+    }
+
+    // The ticked documents in table order; ticked cheque pages in cheque order
+    get selectedFiles() {
+        const files = [];
+        this.documents.forEach((d) => {
+            if (d.isGroup) {
+                d.children.filter((c) => c.selected).forEach((c) => files.push({ documentId: c.documentId, name: c.fileName }));
+            } else if (d.selected) {
+                files.push({ documentId: d.documentId, name: d.name });
+            }
+        });
+        return files;
+    }
+
+    get combineDisabled() {
+        return this.isBusy || this.selectedFiles.length === 0;
+    }
+
+    get combinedFileName() {
+        return `Signed Documents${this.documentsCaseNumber ? ' - ' + this.documentsCaseNumber : ''}.pdf`;
+    }
+
+    async handlePreviewAll() {
+        const pdf = await this.buildCombinedPdf();
+        if (pdf) {
+            this.releaseCombinedPdf();
+            this.combinedPdfBlob = pdf.blob;
+            this.combinedPdfUrl = URL.createObjectURL(pdf.blob);
+            this.combinedPdfTitle = `${pdf.count} signed ${pdf.count === 1 ? 'document' : 'documents'} · ${pdf.pages} pages`;
+            this.showCombinedPreview = true;
+        }
+    }
+
+    async handleDownloadAll() {
+        const pdf = await this.buildCombinedPdf();
+        if (pdf) {
+            this.saveBlob(pdf.blob);
+            this.showToast('Downloading', `${this.combinedFileName} (${pdf.count} documents) is downloading to your computer.`, 'success');
+        }
+    }
+
+    // Download from the preview window: the PDF is already built
+    handleDownloadCombined() {
+        if (this.combinedPdfBlob) {
+            this.saveBlob(this.combinedPdfBlob);
+        }
+    }
+
+    closeCombinedPreview() {
+        this.showCombinedPreview = false;
+        this.releaseCombinedPdf();
+    }
+
+    handleCombinedKeydown(event) {
+        event.stopPropagation(); // Esc closes only the preview, not the documents window
+        if (event.key === 'Escape') {
+            this.closeCombinedPreview();
+        }
+    }
+
+    releaseCombinedPdf() {
+        if (this.combinedPdfUrl) {
+            URL.revokeObjectURL(this.combinedPdfUrl);
+            this.combinedPdfUrl = null;
+        }
+        this.combinedPdfBlob = null;
+    }
+
+    saveBlob(blob) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = this.combinedFileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+
+    /**
+     * Joins the ticked documents, in table order, into one PDF in the browser (pdf-lib).
+     * Each file's content comes from Apex, one file per call. A file that cannot be added is left out and named
+     * in a warning; nothing is returned when no file could be added.
+     * @returns {Promise<{blob: Blob, count: number, pages: number}|null>}
+     */
+    async buildCombinedPdf() {
+        const files = this.selectedFiles;
+        if (files.length === 0) {
+            this.showToast('Select documents', 'Tick the documents to put in the PDF first.', 'warning');
+            return null;
+        }
+        this.loadingSpinner = true;
+        const skipped = [];
+        let added = 0;
+        try {
+            if (!this.pdfLib) {
+                this.statusMessage = 'Loading the PDF tools...';
+                await loadScript(this, PDF_LIB);
+                this.pdfLib = window.PDFLib;
+            }
+            const combined = await this.pdfLib.PDFDocument.create();
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                this.statusMessage = `Adding document ${i + 1} of ${files.length}: ${file.name}...`;
+                try {
+                    const base64 = await getSignedFileContent({ recordId: this.recordId, contentDocumentId: file.documentId });
+                    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+                    const source = await this.pdfLib.PDFDocument.load(bytes, { ignoreEncryption: true });
+                    const pages = await combined.copyPages(source, source.getPageIndices());
+                    pages.forEach((page) => combined.addPage(page));
+                    added++;
+                } catch (error) {
+                    console.error(`Could not add ${file.name} to the combined PDF`, error);
+                    skipped.push((error && error.body && error.body.message) || file.name);
+                }
+            }
+            if (added === 0) {
+                throw new Error(`None of the documents could be added to the PDF. ${skipped.join(' ')}`);
+            }
+            this.statusMessage = 'Creating the PDF...';
+            const pdfBytes = await combined.save();
+            this.loadingSpinner = false;
+            this.statusMessage = null;
+            if (skipped.length > 0) {
+                this.dispatchEvent(new ShowToastEvent({
+                    title: `${skipped.length} ${skipped.length === 1 ? 'document was' : 'documents were'} left out of the PDF`,
+                    message: skipped.join(' '),
+                    variant: 'warning',
+                    mode: 'sticky'
+                }));
+            }
+            return { blob: new Blob([pdfBytes], { type: 'application/pdf' }), count: added, pages: combined.getPageCount() };
+        } catch (error) {
+            this.handleError(error);
+            return null;
+        }
     }
 
     get chequeGroup() {

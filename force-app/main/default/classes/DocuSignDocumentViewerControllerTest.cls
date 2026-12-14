@@ -416,4 +416,50 @@ private class DocuSignDocumentViewerControllerTest {
 
         System.assertEquals(new List<String>{ 'Welcome Letter' }, names);
     }
+
+    // ---------- getSignedFileContent (Preview All / Download All) ----------
+
+    @isTest
+    static void returnsSignedFileContent() {
+        Id caseId = getCase().Id;
+        Id docId = addCaseFile(caseId, 'Promissory Note', 'pdf');
+        String content = DocuSignDocumentViewerController.getSignedFileContent(caseId, docId);
+        System.assertEquals('%PDF-1.4 signed', EncodingUtil.base64Decode(content).toString());
+    }
+
+    @isTest
+    static void rejectsFileOfAnotherRecord() {
+        Account other = [SELECT Id FROM Account LIMIT 1];
+        Id docId = addCaseFile(other.Id, 'Promissory Note', 'pdf');
+        Boolean thrown = false;
+        try {
+            DocuSignDocumentViewerController.getSignedFileContent(getCase().Id, docId);
+        } catch (AuraHandledException e) {
+            thrown = true;
+        }
+        System.assert(thrown, 'Only files on this Case can be read');
+    }
+
+    @isTest
+    static void rejectsFileTooLargeToCombine() {
+        Id caseId = getCase().Id;
+        ContentVersion cv = new ContentVersion(Title = 'Big Agreement', PathOnClient = 'Big Agreement.pdf',
+            VersionData = Blob.valueOf('%PDF-1.4 '.repeat(DocuSignDocumentViewerController.MAX_COMBINED_FILE_BYTES / 9 + 10)),
+            FirstPublishLocationId = caseId);
+        insert cv;
+        Id docId = [SELECT ContentDocumentId FROM ContentVersion WHERE Id = :cv.Id].ContentDocumentId;
+        String message;
+        try {
+            DocuSignDocumentViewerController.getSignedFileContent(caseId, docId);
+        } catch (AuraHandledException e) {
+            message = e.getMessage();
+        }
+        System.assert(message != null && message.contains('too large'), 'A file above the limit is refused: ' + message);
+    }
+
+    @isTest
+    static void returnsCaseNumber() {
+        Case c = [SELECT Id, CaseNumber FROM Case LIMIT 1];
+        System.assertEquals(c.CaseNumber, DocuSignDocumentViewerController.getSignedDocuments(c.Id).get('caseNumber'));
+    }
 }

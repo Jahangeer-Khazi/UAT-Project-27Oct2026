@@ -27,6 +27,9 @@ public without sharing class DocuSignDocumentViewerController {
     private static final String CERTIFICATE_FILE_KEYWORD = 'certificateofcompletion';
     // Files of one signing reach CRM within a few minutes; an older copy of the same document is from an earlier signing
     private static final Integer SAME_SIGNING_MINUTES = 10;
+    // Largest file getSignedFileContent returns: the file plus its base64 text must fit in the 6 MB Apex heap
+    @TestVisible
+    private static final Integer MAX_COMBINED_FILE_BYTES = 2400000;
 
     /**
      * @description  For View Documents: the customer-signed documents of the Case.
@@ -36,12 +39,15 @@ public without sharing class DocuSignDocumentViewerController {
      *               - Completed       -> signed true, with the LATEST signed copy of each document on the Case
      *                                    (see latestCopies), in the order of the envelope's documents in DocuSign
      *                                    (see orderLikeEnvelope).
-     * @return       hasEnvelope, envelopeId, status, signed, documents [{ contentDocumentId, name, receivedOn }].
+     * @return       hasEnvelope, envelopeId, status, signed, caseNumber,
+     *               documents [{ contentDocumentId, name, receivedOn }].
      **/
     @AuraEnabled
     public static Map<String, Object> getSignedDocuments(Id recordId) {
+        List<Case> cases = [SELECT CaseNumber FROM Case WHERE Id = :recordId LIMIT 1];
         Map<String, Object> result = new Map<String, Object>{
             'hasEnvelope' => false, 'envelopeId' => null, 'status' => null, 'signed' => false,
+            'caseNumber' => cases.isEmpty() ? null : cases[0].CaseNumber,
             'documents' => new List<Map<String, Object>>()
         };
         List<dfsle__EnvelopeStatus__c> latest = [
@@ -65,6 +71,36 @@ public without sharing class DocuSignDocumentViewerController {
         result.put('signed', true);
         result.put('documents', signedFiles(recordId, latest[0].dfsle__DocuSignId__c));
         return result;
+    }
+
+    /**
+     * @description  For "Preview All" / "Download All": the content (base64) of ONE signed file of the Case, which
+     *               the LWC joins with the other ticked files into one PDF. One file per call keeps each call within
+     *               the 6 MB Apex heap (the file and its base64 text are both in memory: about 2.3 times its size).
+     * @return       The file content as base64.
+     **/
+    @AuraEnabled
+    public static String getSignedFileContent(Id recordId, Id contentDocumentId) {
+        Integer onCase = [
+            SELECT COUNT() FROM ContentDocumentLink
+            WHERE LinkedEntityId = :recordId AND ContentDocumentId = :contentDocumentId
+        ];
+        if (onCase == 0) {
+            throw newAuraException('This file is not on this Case.');
+        }
+        List<ContentVersion> versions = [
+            SELECT Id, Title, ContentSize FROM ContentVersion
+            WHERE ContentDocumentId = :contentDocumentId AND IsLatest = true
+            LIMIT 1
+        ];
+        if (versions.isEmpty()) {
+            throw newAuraException('The file could not be found.');
+        }
+        if (versions[0].ContentSize > MAX_COMBINED_FILE_BYTES) {
+            throw newAuraException('"' + versions[0].Title + '" is too large to add to the combined PDF ('
+                + (versions[0].ContentSize / 1048576.0).setScale(1) + ' MB). Preview or Download it on its own.');
+        }
+        return EncodingUtil.base64Encode([SELECT VersionData FROM ContentVersion WHERE Id = :versions[0].Id].VersionData);
     }
 
     // Latest signed copy of each PDF file on the Case that is a document of the envelope or whose title contains

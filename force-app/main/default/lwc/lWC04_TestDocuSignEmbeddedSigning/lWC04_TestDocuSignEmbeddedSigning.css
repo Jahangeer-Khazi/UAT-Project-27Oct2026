@@ -84,3 +84,24 @@
     border-radius: 0.25rem;
     background: #f3f9ff;
 }
+
+/* Preview All: the combined PDF, above the documents window */
+.docs-pdf {
+    z-index: 9101;
+}
+
+.docs-pdf-backdrop {
+    z-index: 9100;
+}
+
+.docs-pdf-body {
+    padding: 0;
+    height: 75vh;
+}
+
+.docs-pdf-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
