@@ -1,0 +1,17 @@
+:host {
+    --slds-c-button-brand-color-background: #0176d3;
+    --slds-c-button-brand-color-border: #0176d3;
+    --slds-c-button-brand-color-background-hover: #014486;
+    --slds-c-button-brand-color-border-hover: #014486;
+    --slds-c-button-brand-text-color: #ffffff;
+    --slds-c-button-text-color: #0176d3;
+}
+
+/* The PDF takes all the height the full-screen window leaves after its header and footer */
+.pdf-frame {
+    display: block;
+    width: 100%;
+    height: calc(100vh - 13rem);
+    min-height: 20rem;
+    border: 0;
+}

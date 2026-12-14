@@ -1,0 +1,83 @@
+/* Fixed Salesforce blue for the buttons and tick boxes, whatever the org theme colour is */
+:host {
+    --slds-c-button-brand-color-background: #0176d3;
+    --slds-c-button-brand-color-border: #0176d3;
+    --slds-c-button-brand-color-background-hover: #014486;
+    --slds-c-button-brand-color-border-hover: #014486;
+    --slds-c-button-brand-color-background-active: #014486;
+    --slds-c-button-brand-color-border-active: #014486;
+    --slds-c-button-brand-text-color: #ffffff;
+    --slds-c-button-brand-text-color-hover: #ffffff;
+    --slds-c-button-text-color: #0176d3;
+    --slds-c-button-text-color-hover: #014486;
+    --slds-c-checkbox-color-background-checked: #0176d3;
+    --slds-c-checkbox-color-border-checked: #0176d3;
+    --slds-c-checkbox-mark-color-foreground: #ffffff;
+    --slds-c-icon-color-foreground-default: #0176d3; /* expand arrow of the Manager's Cheque row */
+}
+
+.docs-body {
+    position: relative; /* keeps the spinner inside */
+    min-height: 8rem;
+}
+
+.docs-col-sno {
+    width: 4rem;
+}
+
+.docs-col-select {
+    width: 3rem;
+}
+
+.docs-col-received {
+    width: 11rem;
+    white-space: nowrap;
+}
+
+.docs-col-actions {
+    width: 15rem;
+}
+
+/* Cheque pages under the Manager's Cheque row */
+.docs-child-row td {
+    background: #f3f9ff;
+    font-size: 0.8125rem;
+}
+
+.docs-child-name {
+    padding-left: 2.5rem;
+}
+
+.docs-count-badge {
+    display: inline-block;
+    margin-left: 0.5rem;
+    padding: 0 0.5rem;
+    border-radius: 1rem;
+    background: #e5f1fb;
+    color: #014486;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+}
+
+.docs-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+}
+
+.docs-selection-summary {
+    color: #444444;
+}
+
+/* Message shown instead of the table (not signed yet, no envelope, ...) */
+.docs-notice {
+    display: flex;
+    align-items: flex-start;
+    padding: 1rem;
+    border: 1px solid #c9c9c9;
+    border-left: 4px solid #0176d3;
+    border-radius: 0.25rem;
+    background: #f3f9ff;
+}

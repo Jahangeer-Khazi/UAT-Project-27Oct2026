@@ -1,0 +1,13 @@
+<template>
+    <lightning-modal-header label={label}>
+        <p class="slds-text-body_small slds-text-color_weak">{description}</p>
+    </lightning-modal-header>
+    <lightning-modal-body>
+        <iframe src={pdfUrl} title={fileName} class="pdf-frame"></iframe>
+    </lightning-modal-body>
+    <lightning-modal-footer>
+        <lightning-button label="Download" variant="brand" icon-name="utility:download"
+            onclick={handleDownload} class="slds-m-right_x-small"></lightning-button>
+        <lightning-button label="Close" onclick={handleClose}></lightning-button>
+    </lightning-modal-footer>
+</template>
