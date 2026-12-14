@@ -366,4 +366,30 @@ private class DocuSignDocumentViewerControllerTest {
         System.assertEquals(sorted(new List<String>{ CHEQUE, CHEQUE, 'Promissory Note', 'CertificateOfCompletion_' + ENVELOPE_ID }), kept,
             'Files of the latest signing only, and the certificate of the current envelope');
     }
+
+    @isTest
+    static void listsManagerChequePages() {
+        Id caseId = getCase().Id;
+        update new dfsle__EnvelopeStatus__c(Id = [SELECT Id FROM dfsle__EnvelopeStatus__c LIMIT 1].Id,
+                                            dfsle__Status__c = 'Completed');
+        addCaseFile(caseId, 'Loan Application Form_ila', 'pdf');
+        addCaseFile(caseId, 'BH2310061-ila_Manager\'s_Cheque_-_V5-ila', 'pdf');
+        addCaseFile(caseId, 'BH2310061-ila_Manager\'s_Cheque_-_V5-ila', 'pdf');
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
+
+        Test.startTest();
+        List<String> names = signedNames(caseId);
+        Test.stopTest();
+
+        System.assertEquals(3, names.size(), 'Both cheque pages are signed documents too');
+    }
+
+    @isTest
+    static void recognisesSignedDocumentTitles() {
+        List<String> keywords = new List<String>{ 'ila manager\'s cheque', 'tax invoice' };
+        System.assert(DocuSignDocumentViewerController.isSignedDocumentTitle('BH2310061-ila_Manager\'s_Cheque_-_V5-ila', keywords));
+        System.assert(DocuSignDocumentViewerController.isSignedDocumentTitle('ila_buraq_Manager\u2019s_Cheque', new List<String>()));
+        System.assert(DocuSignDocumentViewerController.isSignedDocumentTitle('Tax_Invoice - ila', keywords));
+        System.assert(!DocuSignDocumentViewerController.isSignedDocumentTitle('Customer passport', keywords));
+    }
 }

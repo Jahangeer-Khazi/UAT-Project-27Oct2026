@@ -73,7 +73,7 @@ public without sharing class DocuSignDocumentViewerController {
         List<String> keywords = new List<String>();
         for (String word : System.Label.Loans_DocuSignFilesKeywords.split(';')) {
             if (String.isNotBlank(word)) {
-                keywords.add(word.trim().toLowerCase());
+                keywords.add(matchText(word.trim()));
             }
         }
         List<SignedFile> files = new List<SignedFile>();
@@ -87,11 +87,8 @@ public without sharing class DocuSignDocumentViewerController {
                 || link.ContentDocument.FileExtension.toLowerCase() != 'pdf') {
                 continue;
             }
-            for (String word : keywords) {
-                if (title.toLowerCase().contains(word)) {
-                    files.add(new SignedFile(link.ContentDocumentId, stripPdfExtension(title), link.ContentDocument.CreatedDate));
-                    break;
-                }
+            if (isSignedDocumentTitle(title, keywords)) {
+                files.add(new SignedFile(link.ContentDocumentId, stripPdfExtension(title), link.ContentDocument.CreatedDate));
             }
         }
         if (!files.isEmpty()) {
@@ -106,6 +103,30 @@ public without sharing class DocuSignDocumentViewerController {
             });
         }
         return documents;
+    }
+
+    /**
+     * @description  True when the file title is one of the DocuSign documents: it contains a keyword of
+     *               Label.Loans_DocuSignFilesKeywords, or it is a Manager's Cheque page. Underscores count as spaces
+     *               and a curly apostrophe as a straight one, so "BH2310061-ila_Manager's_Cheque_-_V5-ila" matches
+     *               the keyword "ila Manager's Cheque".
+     **/
+    @TestVisible
+    private static Boolean isSignedDocumentTitle(String title, List<String> keywords) {
+        String text = matchText(title);
+        if (text.contains('manager\'s cheque') || text.contains('managers cheque')) {
+            return true;
+        }
+        for (String word : keywords) {
+            if (text.contains(word)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String matchText(String value) {
+        return value == null ? '' : value.toLowerCase().replace('_', ' ').replace('\u2019', '\'');
     }
 
     /**
