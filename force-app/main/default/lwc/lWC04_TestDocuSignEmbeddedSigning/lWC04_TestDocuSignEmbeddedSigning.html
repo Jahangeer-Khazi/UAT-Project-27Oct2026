@@ -91,7 +91,7 @@
 
                             <template if:true={hasDocuments}>
                                 <p class="slds-m-bottom_small slds-text-body_small slds-text-color_weak">
-                                    Documents signed by the customer. Tick a document, then choose Preview or Download, or tick several and use Preview All or Download All to get them as one PDF.
+                                    Documents signed by the customer. Tick a document, then choose Preview or Download. Tick the box in the header to select all documents and use Preview All or Download All to get them as one PDF.
                                 </p>
                                 <table class="slds-table slds-table_bordered slds-table_cell-buffer slds-table_striped" aria-label="Loan documents">
                                     <thead>
@@ -218,12 +218,13 @@
                                 <template lwc:if={hasDocuments}>{selectionSummary}</template>
                             </span>
                             <div>
-                                <template lwc:if={hasDocuments}>
+                                <!-- Shown only when every document is ticked (the Select all tick box) -->
+                                <template lwc:if={allSelected}>
                                     <lightning-button label="Preview All" variant="brand" icon-name="utility:preview"
-                                        title="Show the ticked documents as one PDF" onclick={handlePreviewAll}
+                                        title="Show all the documents as one PDF" onclick={handlePreviewAll}
                                         disabled={combineDisabled} class="slds-m-right_x-small"></lightning-button>
                                     <lightning-button label="Download All" variant="brand" icon-name="utility:download"
-                                        title="Download the ticked documents as one PDF" onclick={handleDownloadAll}
+                                        title="Download all the documents as one PDF" onclick={handleDownloadAll}
                                         disabled={combineDisabled} class="slds-m-right_x-small"></lightning-button>
                                 </template>
                                 <lightning-button label="Close" onclick={closeDocuments} disabled={isBusy}></lightning-button>

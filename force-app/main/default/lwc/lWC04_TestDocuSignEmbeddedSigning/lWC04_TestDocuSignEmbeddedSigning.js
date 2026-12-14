@@ -361,8 +361,9 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         return files;
     }
 
+    // Preview All / Download All are shown only when every document is ticked (see allSelected)
     get combineDisabled() {
-        return this.isBusy || this.selectedFiles.length === 0;
+        return this.isBusy || !this.allSelected;
     }
 
     get combinedFileName() {
