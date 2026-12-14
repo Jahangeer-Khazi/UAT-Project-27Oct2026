@@ -378,6 +378,8 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
                 throw new Error(`None of the documents could be added to the PDF. ${skipped.join(' ')}`);
             }
             this.statusMessage = 'Creating the PDF...';
+            // Title shown by the PDF viewer (otherwise it shows the random id of the temporary browser link)
+            combined.setTitle(this.combinedFileName.replace(/\.pdf$/i, ''), { showInWindowTitleBar: true });
             const pdfBytes = await combined.save();
             this.loadingSpinner = false;
             this.statusMessage = null;

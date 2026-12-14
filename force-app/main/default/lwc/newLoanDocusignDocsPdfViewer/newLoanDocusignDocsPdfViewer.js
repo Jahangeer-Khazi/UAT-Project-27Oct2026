@@ -6,7 +6,7 @@ const MARGIN_TOP_PX = 16;
 const MARGIN_SIDE_SHARE = 0.03; // of the screen width
 
 /**
- * Full-screen window with one PDF (the combined signed documents of newLoanDocusignDocs): Download, Open in new tab,
+ * Full-screen window with one PDF (the combined signed documents of newLoanDocusignDocs): Download,
  * Maximize / Restore and Close (or Esc).
  * Opened with NewLoanDocusignDocsPdfViewer.open({ size: 'full', label, description, pdfBlob, fileName }).
  *
@@ -89,14 +89,6 @@ export default class NewLoanDocusignDocsPdfViewer extends LightningModal {
 
     toggleMaximize() {
         this.maximized = !this.maximized;
-    }
-
-    // The PDF in a browser tab of its own (full window, independent of Salesforce)
-    handleOpenInTab() {
-        const tab = window.open(this.pdfUrl, '_blank');
-        if (!tab) {
-            this.handleDownload();
-        }
     }
 
     handleDownload() {
