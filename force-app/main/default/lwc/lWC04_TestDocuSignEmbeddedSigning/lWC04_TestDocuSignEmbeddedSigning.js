@@ -9,18 +9,19 @@ import getCustomerEmailDetails from '@salesforce/apex/EmbeddedSigningController.
 import sendEnvelopeToCustomerEmail from '@salesforce/apex/EmbeddedSigningController.sendEnvelopeToCustomerEmail';
 import startPackDownload from '@salesforce/apex/EmbeddedSigningController.startPackDownload';
 import getPackDownloadStatus from '@salesforce/apex/EmbeddedSigningController.getPackDownloadStatus';
-import getSignedDocuments from '@salesforce/apex/DocuSignDocumentViewerController.getSignedDocuments';
-import getSignedFileContent from '@salesforce/apex/DocuSignDocumentViewerController.getSignedFileContent';
-import { loadScript } from 'lightning/platformResourceLoader';
-import PDF_LIB from '@salesforce/resourceUrl/pdfMergeLibrary'; // pdf-lib, already used by documentPreviewAndDownload
+// COMMENTED OUT: View Documents (replaced by the "Generate Documents" quick action, LWC newLoanDocusignDocs)
+// import getSignedDocuments from '@salesforce/apex/DocuSignDocumentViewerController.getSignedDocuments';
+// import getSignedFileContent from '@salesforce/apex/DocuSignDocumentViewerController.getSignedFileContent';
+// import { loadScript } from 'lightning/platformResourceLoader';
+// import PDF_LIB from '@salesforce/resourceUrl/pdfMergeLibrary'; // pdf-lib, already used by documentPreviewAndDownload
 
 const POLL_INTERVAL_MS = 3000;
 const POLL_MAX_ATTEMPTS = 60; // about 3 minutes
 
-// View Documents: all Manager's Cheque pages are shown as ONE row (ila and Alburaq file names)
-const MANAGER_CHEQUE_PATTERN = /manager['\u2019]?s[\s_]+cheque/i;
-const MANAGER_CHEQUE_KEY = 'manager-cheque-group';
-const MANAGER_CHEQUE_NAME = "Manager's Cheque";
+// // View Documents: all Manager's Cheque pages are shown as ONE row (ila and Alburaq file names)
+// const MANAGER_CHEQUE_PATTERN = /manager['\u2019]?s[\s_]+cheque/i;
+// const MANAGER_CHEQUE_KEY = 'manager-cheque-group';
+// const MANAGER_CHEQUE_NAME = "Manager's Cheque";
  
 export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(LightningElement) {
  
@@ -36,24 +37,24 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     @track statusMessage;
     startTime;
 
-    // View Documents table: the customer-SIGNED documents (Salesforce files on the Case)
-    // [{ key, documentId (ContentDocumentId), name, receivedOn, selected }] plus ONE Manager's Cheque group entry:
-    // { key: MANAGER_CHEQUE_KEY, isGroup: true, documentId (cheque 1), name, receivedOn, selected, expanded,
-    //   children: [{ key, documentId, name, fileName, receivedOn, selected }] }
-    // A row must be ticked before its Preview / Download buttons can be used. Ticking the group row ticks every cheque.
-    @track documents = [];
-    documentsEnvelopeId;
-    documentsStatus;
-    documentsNotice;                // message shown instead of the table (nothing signed yet, ...)
-    documentsCaseNumber;
-    // Preview All / Download All: the ticked documents joined into one PDF
-    pdfLib;                         // window.PDFLib once the static resource is loaded
-    combinedPdfUrl;                 // blob: URL of the combined PDF shown in the preview window
-    combinedPdfBlob;                // the same PDF, for the preview window's Download button
-    combinedPdfTitle;
-    showCombinedPreview = false;
-    combinedMaximized = false;      // Maximize: the PDF window covers the whole screen, without margins
-    showDocuments = false;
+//     // View Documents table: the customer-SIGNED documents (Salesforce files on the Case)
+//     // [{ key, documentId (ContentDocumentId), name, receivedOn, selected }] plus ONE Manager's Cheque group entry:
+//     // { key: MANAGER_CHEQUE_KEY, isGroup: true, documentId (cheque 1), name, receivedOn, selected, expanded,
+//     //   children: [{ key, documentId, name, fileName, receivedOn, selected }] }
+//     // A row must be ticked before its Preview / Download buttons can be used. Ticking the group row ticks every cheque.
+//     @track documents = [];
+//     documentsEnvelopeId;
+//     documentsStatus;
+//     documentsNotice;                // message shown instead of the table (nothing signed yet, ...)
+//     documentsCaseNumber;
+//     // Preview All / Download All: the ticked documents joined into one PDF
+//     pdfLib;                         // window.PDFLib once the static resource is loaded
+//     combinedPdfUrl;                 // blob: URL of the combined PDF shown in the preview window
+//     combinedPdfBlob;                // the same PDF, for the preview window's Download button
+//     combinedPdfTitle;
+//     showCombinedPreview = false;
+//     combinedMaximized = false;      // Maximize: the PDF window covers the whole screen, without margins
+//     showDocuments = false;
 
     isConnected = false;
     connectedCallback() {
@@ -61,7 +62,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     }
 
     disconnectedCallback() {
-        this.releaseCombinedPdf();
+//         this.releaseCombinedPdf();
         // stops any pack-download polling when the user leaves the page
         this.isConnected = false;
     }
@@ -202,409 +203,410 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         }, false);
     }
 
-    // ---------- View Documents (the customer-signed documents received on the Case) ----------
-    async handleViewDocuments() {
-        this.startProcessing();
-        this.showDocuments = false;
-        this.documents = [];
-        this.documentsNotice = null;
-        this.statusMessage = 'Loading the signed documents...';
-        try {
-            const result = await getSignedDocuments({ recordId: this.recordId });
-            this.stopProcessing();
-            this.documentsEnvelopeId = result.envelopeId;
-            this.documentsStatus = result.status;
-            this.documentsCaseNumber = result.caseNumber;
-            this.documents = this.buildDocumentEntries(result.documents || []);
-            this.documentsNotice = this.signedNotice(result);
-            this.showDocuments = true;
-        } catch (error) {
-            this.handleError(error);
-        }
-    }
+    // ---------- COMMENTED OUT: View Documents (replaced by the "Generate Documents" quick action, LWC newLoanDocusignDocs) ----------
+//     // ---------- View Documents (the customer-signed documents received on the Case) ----------
+//     async handleViewDocuments() {
+//         this.startProcessing();
+//         this.showDocuments = false;
+//         this.documents = [];
+//         this.documentsNotice = null;
+//         this.statusMessage = 'Loading the signed documents...';
+//         try {
+//             const result = await getSignedDocuments({ recordId: this.recordId });
+//             this.stopProcessing();
+//             this.documentsEnvelopeId = result.envelopeId;
+//             this.documentsStatus = result.status;
+//             this.documentsCaseNumber = result.caseNumber;
+//             this.documents = this.buildDocumentEntries(result.documents || []);
+//             this.documentsNotice = this.signedNotice(result);
+//             this.showDocuments = true;
+//         } catch (error) {
+//             this.handleError(error);
+//         }
+//     }
 
-    // Message shown in the window when there is no signed document to list
-    signedNotice(result) {
-        if (!result.hasEnvelope) {
-            return 'No DocuSign documents have been sent to the customer for this Case yet.';
-        }
-        if (!result.signed) {
-            return `The customer has not signed the documents yet (DocuSign status: ${result.status}). `
-                + 'The signed documents will be shown here once the customer completes the signing.';
-        }
-        if (!result.documents || result.documents.length === 0) {
-            return 'The customer has signed the documents, but they have not been received in CRM yet. '
-                + 'Please try again in a few minutes.';
-        }
-        return null;
-    }
+//     // Message shown in the window when there is no signed document to list
+//     signedNotice(result) {
+//         if (!result.hasEnvelope) {
+//             return 'No DocuSign documents have been sent to the customer for this Case yet.';
+//         }
+//         if (!result.signed) {
+//             return `The customer has not signed the documents yet (DocuSign status: ${result.status}). `
+//                 + 'The signed documents will be shown here once the customer completes the signing.';
+//         }
+//         if (!result.documents || result.documents.length === 0) {
+//             return 'The customer has signed the documents, but they have not been received in CRM yet. '
+//                 + 'Please try again in a few minutes.';
+//         }
+//         return null;
+//     }
 
-    get hasEnvelope() {
-        return !!this.documentsEnvelopeId;
-    }
+//     get hasEnvelope() {
+//         return !!this.documentsEnvelopeId;
+//     }
 
-    closeDocuments() {
-        if (this.isBusy) {
-            return; // a document is being opened
-        }
-        this.closeCombinedPreview();
-        this.showDocuments = false;
-        this.documents = [];
-        this.documentsNotice = null;
-    }
+//     closeDocuments() {
+//         if (this.isBusy) {
+//             return; // a document is being opened
+//         }
+//         this.closeCombinedPreview();
+//         this.showDocuments = false;
+//         this.documents = [];
+//         this.documentsNotice = null;
+//     }
 
-    handleModalKeydown(event) {
-        if (event.key === 'Escape' && !this.showCombinedPreview) {
-            this.closeDocuments();
-        }
-    }
+//     handleModalKeydown(event) {
+//         if (event.key === 'Escape' && !this.showCombinedPreview) {
+//             this.closeDocuments();
+//         }
+//     }
 
-    // Groups the Manager's Cheque pages (one DocuSign document per page) into one entry, at the first cheque's position
-    buildDocumentEntries(documents) {
-        const entries = [];
-        let group = null;
-        documents.forEach((d) => {
-            if (MANAGER_CHEQUE_PATTERN.test(d.name || '')) {
-                if (!group) {
-                    group = {
-                        key: MANAGER_CHEQUE_KEY,
-                        isGroup: true,
-                        documentId: d.contentDocumentId,
-                        name: MANAGER_CHEQUE_NAME,
-                        receivedOn: d.receivedOn,
-                        selected: false,
-                        expanded: false,
-                        children: []
-                    };
-                    entries.push(group);
-                }
-                group.children.push({ documentId: d.contentDocumentId, receivedOn: d.receivedOn });
-            } else {
-                entries.push({
-                    key: d.contentDocumentId,
-                    documentId: d.contentDocumentId,
-                    name: d.name,
-                    receivedOn: d.receivedOn,
-                    selected: false
-                });
-            }
-        });
-        if (group) {
-            const total = group.children.length;
-            group.children = group.children.map((c, i) => ({
-                key: `cheque-${c.documentId}`,
-                documentId: c.documentId,
-                name: `Cheque ${i + 1} of ${total}`,
-                fileName: `${MANAGER_CHEQUE_NAME} ${i + 1} of ${total}`,
-                receivedOn: c.receivedOn,
-                selected: false
-            }));
-        }
-        return entries;
-    }
+//     // Groups the Manager's Cheque pages (one DocuSign document per page) into one entry, at the first cheque's position
+//     buildDocumentEntries(documents) {
+//         const entries = [];
+//         let group = null;
+//         documents.forEach((d) => {
+//             if (MANAGER_CHEQUE_PATTERN.test(d.name || '')) {
+//                 if (!group) {
+//                     group = {
+//                         key: MANAGER_CHEQUE_KEY,
+//                         isGroup: true,
+//                         documentId: d.contentDocumentId,
+//                         name: MANAGER_CHEQUE_NAME,
+//                         receivedOn: d.receivedOn,
+//                         selected: false,
+//                         expanded: false,
+//                         children: []
+//                     };
+//                     entries.push(group);
+//                 }
+//                 group.children.push({ documentId: d.contentDocumentId, receivedOn: d.receivedOn });
+//             } else {
+//                 entries.push({
+//                     key: d.contentDocumentId,
+//                     documentId: d.contentDocumentId,
+//                     name: d.name,
+//                     receivedOn: d.receivedOn,
+//                     selected: false
+//                 });
+//             }
+//         });
+//         if (group) {
+//             const total = group.children.length;
+//             group.children = group.children.map((c, i) => ({
+//                 key: `cheque-${c.documentId}`,
+//                 documentId: c.documentId,
+//                 name: `Cheque ${i + 1} of ${total}`,
+//                 fileName: `${MANAGER_CHEQUE_NAME} ${i + 1} of ${total}`,
+//                 receivedOn: c.receivedOn,
+//                 selected: false
+//             }));
+//         }
+//         return entries;
+//     }
 
-    get documentRows() {
-        const rows = [];
-        this.documents.forEach((d, index) => {
-            const actionsDisabled = !d.selected || this.isBusy;
-            if (d.isGroup) {
-                const total = d.children.length;
-                rows.push({
-                    ...d,
-                    serialNo: index + 1,
-                    rowClass: 'slds-hint-parent docs-group-row',
-                    actionsDisabled,
-                    pageLabel: total === 1 ? '1 page' : `${total} pages`,
-                    chevronIcon: d.expanded ? 'utility:chevrondown' : 'utility:chevronright',
-                    chevronLabel: d.expanded ? 'Hide the cheque pages' : 'Show each cheque page',
-                    actionTitle: `Opens Cheque 1 of ${total}. Expand the row to see each cheque.`
-                });
-                if (d.expanded) {
-                    d.children.forEach((c) => {
-                        rows.push({
-                            ...c,
-                            isChild: true,
-                            actionsDisabled: !c.selected || this.isBusy
-                        });
-                    });
-                }
-            } else {
-                rows.push({
-                    ...d,
-                    serialNo: index + 1,
-                    rowClass: 'slds-hint-parent',
-                    actionsDisabled,
-                    actionTitle: null
-                });
-            }
-        });
-        return rows;
-    }
+//     get documentRows() {
+//         const rows = [];
+//         this.documents.forEach((d, index) => {
+//             const actionsDisabled = !d.selected || this.isBusy;
+//             if (d.isGroup) {
+//                 const total = d.children.length;
+//                 rows.push({
+//                     ...d,
+//                     serialNo: index + 1,
+//                     rowClass: 'slds-hint-parent docs-group-row',
+//                     actionsDisabled,
+//                     pageLabel: total === 1 ? '1 page' : `${total} pages`,
+//                     chevronIcon: d.expanded ? 'utility:chevrondown' : 'utility:chevronright',
+//                     chevronLabel: d.expanded ? 'Hide the cheque pages' : 'Show each cheque page',
+//                     actionTitle: `Opens Cheque 1 of ${total}. Expand the row to see each cheque.`
+//                 });
+//                 if (d.expanded) {
+//                     d.children.forEach((c) => {
+//                         rows.push({
+//                             ...c,
+//                             isChild: true,
+//                             actionsDisabled: !c.selected || this.isBusy
+//                         });
+//                     });
+//                 }
+//             } else {
+//                 rows.push({
+//                     ...d,
+//                     serialNo: index + 1,
+//                     rowClass: 'slds-hint-parent',
+//                     actionsDisabled,
+//                     actionTitle: null
+//                 });
+//             }
+//         });
+//         return rows;
+//     }
 
-    get hasDocuments() {
-        return this.documents.length > 0;
-    }
+//     get hasDocuments() {
+//         return this.documents.length > 0;
+//     }
 
-    get allSelected() {
-        return this.documents.length > 0 && this.documents.every((d) => d.selected);
-    }
+//     get allSelected() {
+//         return this.documents.length > 0 && this.documents.every((d) => d.selected);
+//     }
 
-    // The ticked documents in table order; ticked cheque pages in cheque order
-    get selectedFiles() {
-        const files = [];
-        this.documents.forEach((d) => {
-            if (d.isGroup) {
-                d.children.filter((c) => c.selected).forEach((c) => files.push({ documentId: c.documentId, name: c.fileName }));
-            } else if (d.selected) {
-                files.push({ documentId: d.documentId, name: d.name });
-            }
-        });
-        return files;
-    }
+//     // The ticked documents in table order; ticked cheque pages in cheque order
+//     get selectedFiles() {
+//         const files = [];
+//         this.documents.forEach((d) => {
+//             if (d.isGroup) {
+//                 d.children.filter((c) => c.selected).forEach((c) => files.push({ documentId: c.documentId, name: c.fileName }));
+//             } else if (d.selected) {
+//                 files.push({ documentId: d.documentId, name: d.name });
+//             }
+//         });
+//         return files;
+//     }
 
-    // Preview All / Download All are shown only when every document is ticked (see allSelected)
-    get combineDisabled() {
-        return this.isBusy || !this.allSelected;
-    }
+//     // Preview All / Download All are shown only when every document is ticked (see allSelected)
+//     get combineDisabled() {
+//         return this.isBusy || !this.allSelected;
+//     }
 
-    get combinedFileName() {
-        return `Signed Documents${this.documentsCaseNumber ? ' - ' + this.documentsCaseNumber : ''}.pdf`;
-    }
+//     get combinedFileName() {
+//         return `Signed Documents${this.documentsCaseNumber ? ' - ' + this.documentsCaseNumber : ''}.pdf`;
+//     }
 
-    async handlePreviewAll() {
-        const pdf = await this.buildCombinedPdf();
-        if (pdf) {
-            this.releaseCombinedPdf();
-            this.combinedPdfBlob = pdf.blob;
-            this.combinedPdfUrl = URL.createObjectURL(pdf.blob);
-            this.combinedPdfTitle = `${pdf.count} signed ${pdf.count === 1 ? 'document' : 'documents'} · ${pdf.pages} pages`;
-            this.showCombinedPreview = true;
-        }
-    }
+//     async handlePreviewAll() {
+//         const pdf = await this.buildCombinedPdf();
+//         if (pdf) {
+//             this.releaseCombinedPdf();
+//             this.combinedPdfBlob = pdf.blob;
+//             this.combinedPdfUrl = URL.createObjectURL(pdf.blob);
+//             this.combinedPdfTitle = `${pdf.count} signed ${pdf.count === 1 ? 'document' : 'documents'} · ${pdf.pages} pages`;
+//             this.showCombinedPreview = true;
+//         }
+//     }
 
-    async handleDownloadAll() {
-        const pdf = await this.buildCombinedPdf();
-        if (pdf) {
-            this.saveBlob(pdf.blob);
-            this.showToast('Downloading', `${this.combinedFileName} (${pdf.count} documents) is downloading to your computer.`, 'success');
-        }
-    }
+//     async handleDownloadAll() {
+//         const pdf = await this.buildCombinedPdf();
+//         if (pdf) {
+//             this.saveBlob(pdf.blob);
+//             this.showToast('Downloading', `${this.combinedFileName} (${pdf.count} documents) is downloading to your computer.`, 'success');
+//         }
+//     }
 
-    // Download from the preview window: the PDF is already built
-    handleDownloadCombined() {
-        if (this.combinedPdfBlob) {
-            this.saveBlob(this.combinedPdfBlob);
-        }
-    }
+//     // Download from the preview window: the PDF is already built
+//     handleDownloadCombined() {
+//         if (this.combinedPdfBlob) {
+//             this.saveBlob(this.combinedPdfBlob);
+//         }
+//     }
 
-    get combinedContainerClass() {
-        return `slds-modal__container docs-modal docs-pdf-container${this.combinedMaximized ? ' docs-pdf-maximized' : ''}`;
-    }
+//     get combinedContainerClass() {
+//         return `slds-modal__container docs-modal docs-pdf-container${this.combinedMaximized ? ' docs-pdf-maximized' : ''}`;
+//     }
 
-    get maximizeIcon() {
-        return this.combinedMaximized ? 'utility:contract' : 'utility:expand';
-    }
+//     get maximizeIcon() {
+//         return this.combinedMaximized ? 'utility:contract' : 'utility:expand';
+//     }
 
-    get maximizeLabel() {
-        return this.combinedMaximized ? 'Restore' : 'Maximize';
-    }
+//     get maximizeLabel() {
+//         return this.combinedMaximized ? 'Restore' : 'Maximize';
+//     }
 
-    toggleCombinedMaximize() {
-        this.combinedMaximized = !this.combinedMaximized;
-    }
+//     toggleCombinedMaximize() {
+//         this.combinedMaximized = !this.combinedMaximized;
+//     }
 
-    closeCombinedPreview() {
-        this.showCombinedPreview = false;
-        this.combinedMaximized = false;
-        this.releaseCombinedPdf();
-    }
+//     closeCombinedPreview() {
+//         this.showCombinedPreview = false;
+//         this.combinedMaximized = false;
+//         this.releaseCombinedPdf();
+//     }
 
-    handleCombinedKeydown(event) {
-        event.stopPropagation(); // Esc closes only the preview, not the documents window
-        if (event.key === 'Escape') {
-            this.closeCombinedPreview();
-        }
-    }
+//     handleCombinedKeydown(event) {
+//         event.stopPropagation(); // Esc closes only the preview, not the documents window
+//         if (event.key === 'Escape') {
+//             this.closeCombinedPreview();
+//         }
+//     }
 
-    releaseCombinedPdf() {
-        if (this.combinedPdfUrl) {
-            URL.revokeObjectURL(this.combinedPdfUrl);
-            this.combinedPdfUrl = null;
-        }
-        this.combinedPdfBlob = null;
-    }
+//     releaseCombinedPdf() {
+//         if (this.combinedPdfUrl) {
+//             URL.revokeObjectURL(this.combinedPdfUrl);
+//             this.combinedPdfUrl = null;
+//         }
+//         this.combinedPdfBlob = null;
+//     }
 
-    saveBlob(blob) {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = this.combinedFileName;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-    }
+//     saveBlob(blob) {
+//         const url = URL.createObjectURL(blob);
+//         const link = document.createElement('a');
+//         link.href = url;
+//         link.download = this.combinedFileName;
+//         document.body.appendChild(link);
+//         link.click();
+//         document.body.removeChild(link);
+//         setTimeout(() => URL.revokeObjectURL(url), 60000);
+//     }
 
-    /**
-     * Joins the ticked documents, in table order, into one PDF in the browser (pdf-lib).
-     * Each file's content comes from Apex, one file per call. A file that cannot be added is left out and named
-     * in a warning; nothing is returned when no file could be added.
-     * @returns {Promise<{blob: Blob, count: number, pages: number}|null>}
-     */
-    async buildCombinedPdf() {
-        const files = this.selectedFiles;
-        if (files.length === 0) {
-            this.showToast('Select documents', 'Tick the documents to put in the PDF first.', 'warning');
-            return null;
-        }
-        this.loadingSpinner = true;
-        const skipped = [];
-        let added = 0;
-        try {
-            if (!this.pdfLib) {
-                this.statusMessage = 'Loading the PDF tools...';
-                await loadScript(this, PDF_LIB);
-                this.pdfLib = window.PDFLib;
-            }
-            const combined = await this.pdfLib.PDFDocument.create();
-            for (let i = 0; i < files.length; i++) {
-                const file = files[i];
-                this.statusMessage = `Adding document ${i + 1} of ${files.length}: ${file.name}...`;
-                try {
-                    const base64 = await getSignedFileContent({ recordId: this.recordId, contentDocumentId: file.documentId });
-                    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-                    const source = await this.pdfLib.PDFDocument.load(bytes, { ignoreEncryption: true });
-                    const pages = await combined.copyPages(source, source.getPageIndices());
-                    pages.forEach((page) => combined.addPage(page));
-                    added++;
-                } catch (error) {
-                    console.error(`Could not add ${file.name} to the combined PDF`, error);
-                    skipped.push((error && error.body && error.body.message) || file.name);
-                }
-            }
-            if (added === 0) {
-                throw new Error(`None of the documents could be added to the PDF. ${skipped.join(' ')}`);
-            }
-            this.statusMessage = 'Creating the PDF...';
-            // Title shown by the PDF viewer (otherwise it shows the random id of the temporary browser link)
-            combined.setTitle(this.combinedFileName.replace(/\.pdf$/i, ''), { showInWindowTitleBar: true });
-            const pdfBytes = await combined.save();
-            this.loadingSpinner = false;
-            this.statusMessage = null;
-            if (skipped.length > 0) {
-                this.dispatchEvent(new ShowToastEvent({
-                    title: `${skipped.length} ${skipped.length === 1 ? 'document was' : 'documents were'} left out of the PDF`,
-                    message: skipped.join(' '),
-                    variant: 'warning',
-                    mode: 'sticky'
-                }));
-            }
-            return { blob: new Blob([pdfBytes], { type: 'application/pdf' }), count: added, pages: combined.getPageCount() };
-        } catch (error) {
-            this.handleError(error);
-            return null;
-        }
-    }
+//     /**
+//      * Joins the ticked documents, in table order, into one PDF in the browser (pdf-lib).
+//      * Each file's content comes from Apex, one file per call. A file that cannot be added is left out and named
+//      * in a warning; nothing is returned when no file could be added.
+//      * @returns {Promise<{blob: Blob, count: number, pages: number}|null>}
+//      */
+//     async buildCombinedPdf() {
+//         const files = this.selectedFiles;
+//         if (files.length === 0) {
+//             this.showToast('Select documents', 'Tick the documents to put in the PDF first.', 'warning');
+//             return null;
+//         }
+//         this.loadingSpinner = true;
+//         const skipped = [];
+//         let added = 0;
+//         try {
+//             if (!this.pdfLib) {
+//                 this.statusMessage = 'Loading the PDF tools...';
+//                 await loadScript(this, PDF_LIB);
+//                 this.pdfLib = window.PDFLib;
+//             }
+//             const combined = await this.pdfLib.PDFDocument.create();
+//             for (let i = 0; i < files.length; i++) {
+//                 const file = files[i];
+//                 this.statusMessage = `Adding document ${i + 1} of ${files.length}: ${file.name}...`;
+//                 try {
+//                     const base64 = await getSignedFileContent({ recordId: this.recordId, contentDocumentId: file.documentId });
+//                     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+//                     const source = await this.pdfLib.PDFDocument.load(bytes, { ignoreEncryption: true });
+//                     const pages = await combined.copyPages(source, source.getPageIndices());
+//                     pages.forEach((page) => combined.addPage(page));
+//                     added++;
+//                 } catch (error) {
+//                     console.error(`Could not add ${file.name} to the combined PDF`, error);
+//                     skipped.push((error && error.body && error.body.message) || file.name);
+//                 }
+//             }
+//             if (added === 0) {
+//                 throw new Error(`None of the documents could be added to the PDF. ${skipped.join(' ')}`);
+//             }
+//             this.statusMessage = 'Creating the PDF...';
+//             // Title shown by the PDF viewer (otherwise it shows the random id of the temporary browser link)
+//             combined.setTitle(this.combinedFileName.replace(/\.pdf$/i, ''), { showInWindowTitleBar: true });
+//             const pdfBytes = await combined.save();
+//             this.loadingSpinner = false;
+//             this.statusMessage = null;
+//             if (skipped.length > 0) {
+//                 this.dispatchEvent(new ShowToastEvent({
+//                     title: `${skipped.length} ${skipped.length === 1 ? 'document was' : 'documents were'} left out of the PDF`,
+//                     message: skipped.join(' '),
+//                     variant: 'warning',
+//                     mode: 'sticky'
+//                 }));
+//             }
+//             return { blob: new Blob([pdfBytes], { type: 'application/pdf' }), count: added, pages: combined.getPageCount() };
+//         } catch (error) {
+//             this.handleError(error);
+//             return null;
+//         }
+//     }
 
-    get chequeGroup() {
-        return this.documents.find((d) => d.isGroup);
-    }
+//     get chequeGroup() {
+//         return this.documents.find((d) => d.isGroup);
+//     }
 
-    get selectionSummary() {
-        const count = this.documents.filter((d) => d.selected).length;
-        const group = this.chequeGroup;
-        const chequesTicked = group ? group.children.filter((c) => c.selected).length : 0;
-        let summary = count === 1 ? '1 document selected' : `${count} documents selected`;
-        if (count === 0) {
-            summary = 'No documents selected';
-        }
-        if (group && chequesTicked > 0) {
-            summary += ` · ${chequesTicked} of ${group.children.length} Manager's Cheques selected`;
-        }
-        return summary;
-    }
+//     get selectionSummary() {
+//         const count = this.documents.filter((d) => d.selected).length;
+//         const group = this.chequeGroup;
+//         const chequesTicked = group ? group.children.filter((c) => c.selected).length : 0;
+//         let summary = count === 1 ? '1 document selected' : `${count} documents selected`;
+//         if (count === 0) {
+//             summary = 'No documents selected';
+//         }
+//         if (group && chequesTicked > 0) {
+//             summary += ` · ${chequesTicked} of ${group.children.length} Manager's Cheques selected`;
+//         }
+//         return summary;
+//     }
 
-    // Ticking / unticking the Manager's Cheque row ticks / unticks every cheque page
-    handleDocumentSelect(event) {
-        const key = event.target.dataset.key;
-        const checked = event.target.checked;
-        this.documents = this.documents.map((d) => (d.key === key ? this.withSelection(d, checked) : d));
-    }
+//     // Ticking / unticking the Manager's Cheque row ticks / unticks every cheque page
+//     handleDocumentSelect(event) {
+//         const key = event.target.dataset.key;
+//         const checked = event.target.checked;
+//         this.documents = this.documents.map((d) => (d.key === key ? this.withSelection(d, checked) : d));
+//     }
 
-    // One cheque page; the group row shows as ticked when all cheque pages are ticked
-    handleChequeSelect(event) {
-        const key = event.target.dataset.key;
-        const checked = event.target.checked;
-        this.documents = this.documents.map((d) => {
-            if (!d.isGroup) {
-                return d;
-            }
-            const children = d.children.map((c) => (c.key === key ? { ...c, selected: checked } : c));
-            return { ...d, children, selected: children.every((c) => c.selected) };
-        });
-    }
+//     // One cheque page; the group row shows as ticked when all cheque pages are ticked
+//     handleChequeSelect(event) {
+//         const key = event.target.dataset.key;
+//         const checked = event.target.checked;
+//         this.documents = this.documents.map((d) => {
+//             if (!d.isGroup) {
+//                 return d;
+//             }
+//             const children = d.children.map((c) => (c.key === key ? { ...c, selected: checked } : c));
+//             return { ...d, children, selected: children.every((c) => c.selected) };
+//         });
+//     }
 
-    handleSelectAll(event) {
-        const checked = event.target.checked;
-        this.documents = this.documents.map((d) => this.withSelection(d, checked));
-    }
+//     handleSelectAll(event) {
+//         const checked = event.target.checked;
+//         this.documents = this.documents.map((d) => this.withSelection(d, checked));
+//     }
 
-    withSelection(entry, checked) {
-        if (entry.isGroup) {
-            return { ...entry, selected: checked, children: entry.children.map((c) => ({ ...c, selected: checked })) };
-        }
-        return { ...entry, selected: checked };
-    }
+//     withSelection(entry, checked) {
+//         if (entry.isGroup) {
+//             return { ...entry, selected: checked, children: entry.children.map((c) => ({ ...c, selected: checked })) };
+//         }
+//         return { ...entry, selected: checked };
+//     }
 
-    handleToggleGroup() {
-        this.documents = this.documents.map((d) => (d.isGroup ? { ...d, expanded: !d.expanded } : d));
-    }
+//     handleToggleGroup() {
+//         this.documents = this.documents.map((d) => (d.isGroup ? { ...d, expanded: !d.expanded } : d));
+//     }
 
-    handleDocumentPreview(event) {
-        this.openDocument(event.target.dataset.id, 'preview');
-    }
+//     handleDocumentPreview(event) {
+//         this.openDocument(event.target.dataset.id, 'preview');
+//     }
 
-    handleDocumentDownload(event) {
-        this.openDocument(event.target.dataset.id, 'download');
-    }
+//     handleDocumentDownload(event) {
+//         this.openDocument(event.target.dataset.id, 'download');
+//     }
 
-    // The document (or one cheque page) with this DocuSign id, and whether its row is ticked
-    findDocument(documentId) {
-        for (const d of this.documents) {
-            if (d.isGroup) {
-                const page = d.children.find((c) => c.documentId === documentId);
-                if (page) {
-                    return { documentId, name: page.fileName, selected: page.selected };
-                }
-            } else if (d.documentId === documentId) {
-                return d;
-            }
-        }
-        return null;
-    }
+//     // The document (or one cheque page) with this DocuSign id, and whether its row is ticked
+//     findDocument(documentId) {
+//         for (const d of this.documents) {
+//             if (d.isGroup) {
+//                 const page = d.children.find((c) => c.documentId === documentId);
+//                 if (page) {
+//                     return { documentId, name: page.fileName, selected: page.selected };
+//                 }
+//             } else if (d.documentId === documentId) {
+//                 return d;
+//             }
+//         }
+//         return null;
+//     }
 
-    // The signed document is a Salesforce file on the Case: open it directly (no DocuSign call)
-    openDocument(documentId, mode) {
-        const doc = this.findDocument(documentId);
-        if (!doc || !doc.selected) {
-            this.showToast('Select the document', 'Tick the checkbox of the document first.', 'warning');
-            return;
-        }
-        if (mode === 'preview') {
-            this.previewFile(doc.documentId);
-        } else {
-            this.downloadFile(doc.documentId);
-            this.showToast('Downloading', `${doc.name} is downloading to your computer.`, 'success');
-        }
-    }
+//     // The signed document is a Salesforce file on the Case: open it directly (no DocuSign call)
+//     openDocument(documentId, mode) {
+//         const doc = this.findDocument(documentId);
+//         if (!doc || !doc.selected) {
+//             this.showToast('Select the document', 'Tick the checkbox of the document first.', 'warning');
+//             return;
+//         }
+//         if (mode === 'preview') {
+//             this.previewFile(doc.documentId);
+//         } else {
+//             this.downloadFile(doc.documentId);
+//             this.showToast('Downloading', `${doc.name} is downloading to your computer.`, 'success');
+//         }
+//     }
 
-    previewFile(contentDocumentId) {
-        this[NavigationMixin.Navigate]({
-            type: 'standard__namedPage',
-            attributes: { pageName: 'filePreview' },
-            state: { selectedRecordId: contentDocumentId }
-        });
-    }
+//     previewFile(contentDocumentId) {
+//         this[NavigationMixin.Navigate]({
+//             type: 'standard__namedPage',
+//             attributes: { pageName: 'filePreview' },
+//             state: { selectedRecordId: contentDocumentId }
+//         });
+//     }
 
     // ---------- helpers ----------
     openInNewTab(url, description) {

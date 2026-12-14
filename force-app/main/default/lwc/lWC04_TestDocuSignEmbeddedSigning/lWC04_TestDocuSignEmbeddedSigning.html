@@ -19,6 +19,7 @@
                 </lightning-button>
             </div>-->
 
+            <!-- COMMENTED OUT: View Documents button (replaced by the "Generate Documents" quick action, LWC newLoanDocusignDocs)
             <div class="slds-m-bottom_small">
                 <lightning-button
                     label="View Documents"
@@ -27,7 +28,7 @@
                     onclick={handleViewDocuments}
                     disabled={isBusy}>
                 </lightning-button>
-            </div>
+            </div>-->
 
             <!-- Commented out: sending to the customer is done from the View Documents modal
                  ("Send to Customer by Email" in its footer, only the ticked documents).
@@ -51,7 +52,8 @@
                 </lightning-button>
             </div>-->
 
-            <template if:false={showDocuments}>
+            <!-- View Documents is commented out, so the status message and spinner are always shown here
+            <template if:false={showDocuments}> -->
                 <template if:true={statusMessage}>
                     <p class="slds-m-top_small slds-text-color_weak">{statusMessage}</p>
                 </template>
@@ -59,9 +61,9 @@
                 <template if:true={loadingSpinner}>
                     <lightning-spinner alternative-text="Loading" size="large"></lightning-spinner>
                 </template>
-            </template>
+            <!--</template>-->
 
-            <!-- View Documents: modal with the customer-signed documents received on the Case -->
+            <!-- COMMENTED OUT: View Documents modal (the signed documents are now shown by the "Generate Documents" quick action, LWC newLoanDocusignDocs).
             <template if:true={showDocuments}>
                 <section role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="docs-modal-heading"
                          class="slds-modal slds-fade-in-open slds-modal_medium" onkeydown={handleModalKeydown}>
@@ -218,7 +220,7 @@
                                 <template lwc:if={hasDocuments}>{selectionSummary}</template>
                             </span>
                             <div>
-                                <!-- Shown only when every document is ticked (the Select all tick box) -->
+                                (Shown only when every document is ticked (the Select all tick box))
                                 <template lwc:if={allSelected}>
                                     <lightning-button label="Preview All" variant="brand" icon-name="utility:preview"
                                         title="Show all the documents as one PDF" onclick={handlePreviewAll}
@@ -234,8 +236,8 @@
                 </section>
                 <div class="slds-backdrop slds-backdrop_open" role="presentation"></div>
 
-                <!-- Preview All: all documents as one PDF (on top of the documents window). It fills the screen;
-                     Maximize removes the margins as well. -->
+                (Preview All: all documents as one PDF (on top of the documents window). It fills the screen;
+                     Maximize removes the margins as well.)
                 <template lwc:if={showCombinedPreview}>
                     <section role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="docs-pdf-heading"
                              class="slds-modal slds-fade-in-open docs-pdf" onkeydown={handleCombinedKeydown}>
@@ -263,6 +265,7 @@
                     <div class="slds-backdrop slds-backdrop_open docs-pdf-backdrop" role="presentation"></div>
                 </template>
             </template>
+            -->
 
             <template if:true={envelopeId}>
                 <div class="slds-m-top_medium">
