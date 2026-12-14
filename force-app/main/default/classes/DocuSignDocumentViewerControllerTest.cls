@@ -390,6 +390,26 @@ private class DocuSignDocumentViewerControllerTest {
         System.assert(DocuSignDocumentViewerController.isSignedDocumentTitle('BH2310061-ila_Manager\'s_Cheque_-_V5-ila', keywords));
         System.assert(DocuSignDocumentViewerController.isSignedDocumentTitle('ila_buraq_Manager\u2019s_Cheque', new List<String>()));
         System.assert(DocuSignDocumentViewerController.isSignedDocumentTitle('Tax_Invoice - ila', keywords));
+        System.assert(DocuSignDocumentViewerController.isSignedDocumentTitle('Loan_DetailedRepaymentScheduleForm_53',
+            new List<String>{ 'Repayment Schedule Form' }));
+        System.assert(DocuSignDocumentViewerController.isSignedDocumentTitle('16(b) - Personal Loan Agreement',
+            new List<String>{ 'Personal Loan Agreement' }));
         System.assert(!DocuSignDocumentViewerController.isSignedDocumentTitle('Customer passport', keywords));
+    }
+
+    @isTest
+    static void listsEnvelopeDocumentEvenWithoutKeyword() {
+        Id caseId = getCase().Id;
+        update new dfsle__EnvelopeStatus__c(Id = [SELECT Id FROM dfsle__EnvelopeStatus__c LIMIT 1].Id,
+                                            dfsle__Status__c = 'Completed');
+        addCaseFile(caseId, 'Promissory Note', 'pdf');       // in the envelope (mock) and in the keywords
+        addCaseFile(caseId, 'Customer passport', 'pdf');     // neither: not listed
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
+
+        Test.startTest();
+        List<String> names = signedNames(caseId);
+        Test.stopTest();
+
+        System.assertEquals(new List<String>{ 'Promissory Note' }, names);
     }
 }

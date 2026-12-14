@@ -67,8 +67,8 @@ public without sharing class DocuSignDocumentViewerController {
         return result;
     }
 
-    // Latest signed copy of each PDF file on the Case whose title contains one of the DocuSign file keywords,
-    // in envelope order.
+    // Latest signed copy of each PDF file on the Case that is a document of the envelope or whose title contains
+    // one of the DocuSign file keywords, in envelope order.
     private static List<Map<String, Object>> signedFiles(Id recordId, String envelopeId) {
         List<String> keywords = new List<String>();
         for (String word : System.Label.Loans_DocuSignFilesKeywords.split(';')) {
@@ -87,13 +87,20 @@ public without sharing class DocuSignDocumentViewerController {
                 || link.ContentDocument.FileExtension.toLowerCase() != 'pdf') {
                 continue;
             }
-            if (isSignedDocumentTitle(title, keywords)) {
-                files.add(new SignedFile(link.ContentDocumentId, stripPdfExtension(title), link.ContentDocument.CreatedDate));
-            }
+            SignedFile f = new SignedFile(link.ContentDocumentId, stripPdfExtension(title), link.ContentDocument.CreatedDate);
+            f.keywordMatch = isSignedDocumentTitle(title, keywords);
+            files.add(f);
         }
         if (!files.isEmpty()) {
             Map<String, Integer> copiesPerSigning = orderLikeEnvelope(files, envelopeId);
-            files = latestCopies(files, copiesPerSigning, envelopeId);
+            // A signed document: its name is a document of the envelope, or it matches the DocuSign file keywords
+            List<SignedFile> signed = new List<SignedFile>();
+            for (SignedFile f : files) {
+                if (f.keywordMatch || f.position < NOT_IN_ENVELOPE_POSITION) {
+                    signed.add(f);
+                }
+            }
+            files = signed.isEmpty() ? signed : latestCopies(signed, copiesPerSigning, envelopeId);
         }
         files.sort();
         List<Map<String, Object>> documents = new List<Map<String, Object>>();
@@ -107,18 +114,20 @@ public without sharing class DocuSignDocumentViewerController {
 
     /**
      * @description  True when the file title is one of the DocuSign documents: it contains a keyword of
-     *               Label.Loans_DocuSignFilesKeywords, or it is a Manager's Cheque page. Underscores count as spaces
-     *               and a curly apostrophe as a straight one, so "BH2310061-ila_Manager's_Cheque_-_V5-ila" matches
-     *               the keyword "ila Manager's Cheque".
+     *               Label.Loans_DocuSignFilesKeywords, or it is a Manager's Cheque page. Spaces and underscores
+     *               are ignored and a curly apostrophe counts as a straight one, so
+     *               "BH2310061-ila_Manager's_Cheque_-_V5-ila" matches the keyword "ila Manager's Cheque" and
+     *               "Loan_DetailedRepaymentScheduleForm_53" matches "Repayment Schedule Form".
      **/
     @TestVisible
     private static Boolean isSignedDocumentTitle(String title, List<String> keywords) {
         String text = matchText(title);
-        if (text.contains('manager\'s cheque') || text.contains('managers cheque')) {
+        if (text.contains('manager\'scheque') || text.contains('managerscheque')) {
             return true;
         }
         for (String word : keywords) {
-            if (text.contains(word)) {
+            String keyword = matchText(word);
+            if (String.isNotBlank(keyword) && text.contains(keyword)) {
                 return true;
             }
         }
@@ -126,7 +135,7 @@ public without sharing class DocuSignDocumentViewerController {
     }
 
     private static String matchText(String value) {
-        return value == null ? '' : value.toLowerCase().replace('_', ' ').replace('\u2019', '\'');
+        return value == null ? '' : value.toLowerCase().replace('\u2019', '\'').replaceAll('[\\s_]', '');
     }
 
     /**
@@ -238,6 +247,7 @@ public without sharing class DocuSignDocumentViewerController {
         @TestVisible String name;
         @TestVisible Datetime receivedOn;
         @TestVisible Integer position = NOT_IN_ENVELOPE_POSITION;
+        @TestVisible Boolean keywordMatch = false;
         @TestVisible SignedFile(Id contentDocumentId, String name, Datetime receivedOn) {
             this.contentDocumentId = contentDocumentId;
             this.name = name;
