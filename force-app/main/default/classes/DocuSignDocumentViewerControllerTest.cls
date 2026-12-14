@@ -3,6 +3,8 @@ private class DocuSignDocumentViewerControllerTest {
 
     private static final String ENVELOPE_ID = '4406245e-ff9f-8709-8102-631ebecf0aa2';
     private static final String PARTIAL_ENVELOPE_ID = 'dd772215-f5c0-81ba-8094-d683f0c60c21';
+    // Envelope that also holds a document whose name is not in Label.Loans_DocuSignFilesKeywords
+    private static final String WELCOME_ENVELOPE_ID = '5b0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3';
 
     @testSetup
     static void makeData() {
@@ -39,6 +41,8 @@ private class DocuSignDocumentViewerControllerTest {
                 res.setBody('{"envelopeId":"' + ENVELOPE_ID + '","envelopeDocuments":['
                     + '{"documentId":"1","name":"Loan Application Form_ila.pdf","type":"content"},'
                     + '{"documentId":"2","name":"Promissory Note.pdf","type":"content"},'
+                    + (req.getEndpoint().contains(WELCOME_ENVELOPE_ID)
+                       ? '{"documentId":"3","name":"Welcome Letter.pdf","type":"content"},' : '')
                     + '{"documentId":"certificate","name":"Summary","type":"summary"}]}');
             } else {
                 res.setHeader('Content-Type', 'application/pdf');
@@ -401,8 +405,8 @@ private class DocuSignDocumentViewerControllerTest {
     static void listsEnvelopeDocumentEvenWithoutKeyword() {
         Id caseId = getCase().Id;
         update new dfsle__EnvelopeStatus__c(Id = [SELECT Id FROM dfsle__EnvelopeStatus__c LIMIT 1].Id,
-                                            dfsle__Status__c = 'Completed');
-        addCaseFile(caseId, 'Promissory Note', 'pdf');       // in the envelope (mock) and in the keywords
+                                            dfsle__Status__c = 'Completed', dfsle__DocuSignId__c = WELCOME_ENVELOPE_ID);
+        addCaseFile(caseId, 'Welcome Letter', 'pdf');        // in the envelope, not in the keywords: listed
         addCaseFile(caseId, 'Customer passport', 'pdf');     // neither: not listed
         Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
 
@@ -410,6 +414,6 @@ private class DocuSignDocumentViewerControllerTest {
         List<String> names = signedNames(caseId);
         Test.stopTest();
 
-        System.assertEquals(new List<String>{ 'Promissory Note' }, names);
+        System.assertEquals(new List<String>{ 'Welcome Letter' }, names);
     }
 }
