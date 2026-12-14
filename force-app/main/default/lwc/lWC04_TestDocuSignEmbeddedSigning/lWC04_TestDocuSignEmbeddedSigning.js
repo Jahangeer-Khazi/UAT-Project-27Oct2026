@@ -9,11 +9,7 @@ import getCustomerEmailDetails from '@salesforce/apex/EmbeddedSigningController.
 import sendEnvelopeToCustomerEmail from '@salesforce/apex/EmbeddedSigningController.sendEnvelopeToCustomerEmail';
 import startPackDownload from '@salesforce/apex/EmbeddedSigningController.startPackDownload';
 import getPackDownloadStatus from '@salesforce/apex/EmbeddedSigningController.getPackDownloadStatus';
-import getEnvelopeDocuments from '@salesforce/apex/DocuSignDocumentViewerController.getEnvelopeDocuments';
-import getDocumentFile from '@salesforce/apex/DocuSignDocumentViewerController.getDocumentFile';
-import createDraft from '@salesforce/apex/DocuSignSelectedDocumentsSender.createDraft';
-import sendSelectedDocuments from '@salesforce/apex/DocuSignSelectedDocumentsSender.sendSelectedDocuments';
-import getAlreadySignedDocuments from '@salesforce/apex/DocuSignSelectedDocumentsSender.getAlreadySignedDocuments';
+import getSignedDocuments from '@salesforce/apex/DocuSignDocumentViewerController.getSignedDocuments';
 
 const POLL_INTERVAL_MS = 3000;
 const POLL_MAX_ATTEMPTS = 60; // about 3 minutes
@@ -22,7 +18,6 @@ const POLL_MAX_ATTEMPTS = 60; // about 3 minutes
 const MANAGER_CHEQUE_PATTERN = /manager['\u2019]?s[\s_]+cheque/i;
 const MANAGER_CHEQUE_KEY = 'manager-cheque-group';
 const MANAGER_CHEQUE_NAME = "Manager's Cheque";
-const CERTIFICATE_DOCUMENT_ID = 'certificate';
  
 export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(LightningElement) {
  
@@ -38,20 +33,16 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
     @track statusMessage;
     startTime;
 
-    // View Documents table
-    // [{ key, documentId, name, selected, isCertificate }] plus ONE Manager's Cheque group entry:
-    // { key: MANAGER_CHEQUE_KEY, isGroup: true, documentId (cheque 1), name, selected, expanded,
-    //   children: [{ key, documentId, name, fileName, selected }] }
-    // Each cheque page can be ticked on its own (Preview / Download of that page). The group row is ticked only when
-    // ALL cheques are ticked, and only then are the cheques sent to the customer (all or none).
+    // View Documents table: the customer-SIGNED documents (Salesforce files on the Case)
+    // [{ key, documentId (ContentDocumentId), name, receivedOn, selected }] plus ONE Manager's Cheque group entry:
+    // { key: MANAGER_CHEQUE_KEY, isGroup: true, documentId (cheque 1), name, receivedOn, selected, expanded,
+    //   children: [{ key, documentId, name, fileName, receivedOn, selected }] }
+    // A row must be ticked before its Preview / Download buttons can be used. Ticking the group row ticks every cheque.
     @track documents = [];
     documentsEnvelopeId;
     documentsStatus;
+    documentsNotice;                // message shown instead of the table (nothing signed yet, ...)
     showDocuments = false;
-    // Confirmation pop-up of "Send to Customer by Email" (null = closed)
-    @track confirmDialog = null;
-    pendingSend = null;             // { names, includeCheques } sent when the user confirms
-    focusConfirm = false;
 
     isConnected = false;
     connectedCallback() {
@@ -199,30 +190,53 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         }, false);
     }
 
-    // ---------- View Documents (one row per document of the latest sent envelope) ----------
+    // ---------- View Documents (the customer-signed documents received on the Case) ----------
     async handleViewDocuments() {
         this.startProcessing();
         this.showDocuments = false;
         this.documents = [];
-        this.statusMessage = 'Loading the documents from DocuSign...';
+        this.documentsNotice = null;
+        this.statusMessage = 'Loading the signed documents...';
         try {
-            const result = await getEnvelopeDocuments({ recordId: this.recordId });
+            const result = await getSignedDocuments({ recordId: this.recordId });
             this.stopProcessing();
             this.documentsEnvelopeId = result.envelopeId;
             this.documentsStatus = result.status;
             this.documents = this.buildDocumentEntries(result.documents || []);
+            this.documentsNotice = this.signedNotice(result);
             this.showDocuments = true;
         } catch (error) {
             this.handleError(error);
         }
     }
 
+    // Message shown in the window when there is no signed document to list
+    signedNotice(result) {
+        if (!result.hasEnvelope) {
+            return 'No DocuSign documents have been sent to the customer for this Case yet.';
+        }
+        if (!result.signed) {
+            return `The customer has not signed the documents yet (DocuSign status: ${result.status}). `
+                + 'The signed documents will be shown here once the customer completes the signing.';
+        }
+        if (!result.documents || result.documents.length === 0) {
+            return 'The customer has signed the documents, but they have not been received in CRM yet. '
+                + 'Please try again in a few minutes.';
+        }
+        return null;
+    }
+
+    get hasEnvelope() {
+        return !!this.documentsEnvelopeId;
+    }
+
     closeDocuments() {
-        if (this.isBusy || this.confirmDialog) {
-            return; // a document is being fetched
+        if (this.isBusy) {
+            return; // a document is being opened
         }
         this.showDocuments = false;
         this.documents = [];
+        this.documentsNotice = null;
     }
 
     handleModalKeydown(event) {
@@ -241,22 +255,23 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
                     group = {
                         key: MANAGER_CHEQUE_KEY,
                         isGroup: true,
-                        documentId: d.documentId,
+                        documentId: d.contentDocumentId,
                         name: MANAGER_CHEQUE_NAME,
+                        receivedOn: d.receivedOn,
                         selected: false,
                         expanded: false,
                         children: []
                     };
                     entries.push(group);
                 }
-                group.children.push({ documentId: d.documentId });
+                group.children.push({ documentId: d.contentDocumentId, receivedOn: d.receivedOn });
             } else {
                 entries.push({
-                    key: d.documentId,
-                    documentId: d.documentId,
+                    key: d.contentDocumentId,
+                    documentId: d.contentDocumentId,
                     name: d.name,
-                    selected: false,
-                    isCertificate: d.documentId === CERTIFICATE_DOCUMENT_ID
+                    receivedOn: d.receivedOn,
+                    selected: false
                 });
             }
         });
@@ -267,6 +282,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
                 documentId: c.documentId,
                 name: `Cheque ${i + 1} of ${total}`,
                 fileName: `${MANAGER_CHEQUE_NAME} ${i + 1} of ${total}`,
+                receivedOn: c.receivedOn,
                 selected: false
             }));
         }
@@ -323,20 +339,6 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         return this.documents.find((d) => d.isGroup);
     }
 
-    // Ticked documents that can be sent (the Certificate of Completion is created by DocuSign, it is never sent)
-    get sendableNames() {
-        return this.documents.filter((d) => d.selected && !d.isGroup && !d.isCertificate).map((d) => d.name);
-    }
-
-    get sendChequeGroup() {
-        const group = this.chequeGroup;
-        return !!(group && group.selected);
-    }
-
-    get sendSelectedDisabled() {
-        return this.isBusy || (this.sendableNames.length === 0 && !this.sendChequeGroup);
-    }
-
     get selectionSummary() {
         const count = this.documents.filter((d) => d.selected).length;
         const group = this.chequeGroup;
@@ -345,12 +347,8 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         if (count === 0) {
             summary = 'No documents selected';
         }
-        if (this.sendChequeGroup) {
-            const total = group.children.length;
-            summary += ` (incl. ${total} Manager's Cheque ${total === 1 ? 'page' : 'pages'})`;
-        } else if (chequesTicked > 0) {
-            summary += ` · ${chequesTicked} of ${group.children.length} Manager's Cheques ticked for Preview / Download`
-                + ' (tick all to send them)';
+        if (group && chequesTicked > 0) {
+            summary += ` · ${chequesTicked} of ${group.children.length} Manager's Cheques selected`;
         }
         return summary;
     }
@@ -362,7 +360,7 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         this.documents = this.documents.map((d) => (d.key === key ? this.withSelection(d, checked) : d));
     }
 
-    // One cheque page; the group row is ticked only when all cheque pages are ticked
+    // One cheque page; the group row shows as ticked when all cheque pages are ticked
     handleChequeSelect(event) {
         const key = event.target.dataset.key;
         const checked = event.target.checked;
@@ -414,166 +412,18 @@ export default class LWC04_TestDocuSignEmbeddedSigning extends NavigationMixin(L
         return null;
     }
 
-    async openDocument(documentId, mode) {
+    // The signed document is a Salesforce file on the Case: open it directly (no DocuSign call)
+    openDocument(documentId, mode) {
         const doc = this.findDocument(documentId);
         if (!doc || !doc.selected) {
             this.showToast('Select the document', 'Tick the checkbox of the document first.', 'warning');
             return;
         }
-        this.loadingSpinner = true;
-        this.statusMessage = `Getting "${doc.name}" from DocuSign...`;
-        try {
-            const file = await getDocumentFile({
-                recordId: this.recordId,
-                envelopeId: this.documentsEnvelopeId,
-                documentId: doc.documentId,
-                documentName: doc.name
-            });
-            this.loadingSpinner = false;
-            this.statusMessage = null;
-            if (mode === 'preview') {
-                this.previewFile(file.contentDocumentId);
-            } else {
-                this.downloadFile(file.contentDocumentId);
-                this.showToast('Downloading', `${doc.name} is downloading to your computer.`, 'success');
-            }
-        } catch (error) {
-            this.handleError(error);
-        }
-    }
-
-    // ---------- Send to Customer by Email: ONLY the ticked documents (modal footer) ----------
-    async handleSendSelected() {
-        const names = this.sendableNames;
-        const includeCheques = this.sendChequeGroup;
-        if (names.length === 0 && !includeCheques) {
-            this.showToast('Select documents', 'Tick at least one document to send.', 'warning');
-            return;
-        }
-
-        let customer;
-        try {
-            this.loadingSpinner = true;
-            customer = await getCustomerEmailDetails({ recordId: this.recordId });
-        } catch (error) {
-            this.handleError(error);
-            return;
-        }
-        this.loadingSpinner = false;
-        if (!customer || !customer.email) {
-            this.showToast('No customer email', 'The customer has no email address on this Case. Add it before sending.', 'error');
-            return;
-        }
-
-        // Which of the ticked documents the customer has already signed (any Completed envelope of the Case)
-        let signed;
-        try {
-            this.loadingSpinner = true;
-            this.statusMessage = 'Checking which documents are already signed...';
-            signed = (await getAlreadySignedDocuments({ recordId: this.recordId })) || {};
-        } catch (error) {
-            this.handleError(error);
-            return;
-        }
-        this.loadingSpinner = false;
-        this.statusMessage = null;
-
-        const items = names.map((name) => this.confirmItem(name, name, signed[name.trim().toLowerCase()]));
-        if (includeCheques) {
-            const total = this.chequeGroup.children.length;
-            items.push(this.confirmItem(MANAGER_CHEQUE_KEY, `${MANAGER_CHEQUE_NAME} (${total} ${total === 1 ? 'page' : 'pages'})`,
-                signed[MANAGER_CHEQUE_KEY]));
-        }
-        const signedCount = items.filter((i) => i.isSigned).length;
-        let warning = null;
-        if (signedCount > 0) {
-            warning = signedCount === items.length
-                ? (items.length === 1 ? 'The customer has already signed this document.' : 'The customer has already signed these documents.')
-                : `The customer has already signed ${signedCount} of these ${items.length} documents (marked below).`;
-        }
-        this.pendingSend = { names, includeCheques };
-        this.confirmDialog = {
-            isWarning: signedCount > 0,
-            title: signedCount > 0 ? (signedCount === 1 && items.length === 1 ? 'Document already signed' : 'Documents already signed')
-                : 'Send selected documents to customer',
-            warning,
-            customerName: customer.name || 'the customer',
-            email: customer.email,
-            countText: items.length === 1 ? 'this document' : `these ${items.length} documents`,
-            items,
-            certificateTicked: this.documents.some((d) => d.selected && d.isCertificate),
-            question: signedCount > 0 ? 'Send for signing again?' : 'Continue?',
-            okLabel: signedCount > 0 ? 'Send again' : 'OK'
-        };
-        this.focusConfirm = true;
-    }
-
-    confirmItem(key, label, signedInfo) {
-        return {
-            key,
-            label,
-            isSigned: !!signedInfo,
-            signedOn: signedInfo ? signedInfo.signedOn : null,
-            signedByText: signedInfo && signedInfo.signedBy ? ` by ${signedInfo.signedBy}` : ''
-        };
-    }
-
-    renderedCallback() {
-        if (this.focusConfirm) {
-            const cancel = this.template.querySelector('.docs-confirm-cancel');
-            if (cancel) {
-                this.focusConfirm = false;
-                cancel.focus();
-            }
-        }
-    }
-
-    handleConfirmCancel() {
-        this.confirmDialog = null;
-        this.pendingSend = null;
-    }
-
-    handleConfirmKeydown(event) {
-        event.stopPropagation();
-        if (event.key === 'Escape') {
-            this.handleConfirmCancel();
-        }
-    }
-
-    handleConfirmOk() {
-        const pending = this.pendingSend;
-        this.confirmDialog = null;
-        this.pendingSend = null;
-        if (pending) {
-            this.sendSelected(pending.names, pending.includeCheques);
-        }
-    }
-
-    async sendSelected(names, includeCheques) {
-        this.loadingSpinner = true;
-        this.statusMessage = 'Preparing the documents in DocuSign...';
-        try {
-            const draftEnvelopeId = await createDraft({ recordId: this.recordId });
-            if (!draftEnvelopeId) {
-                throw new Error('The documents could not be generated. Check the System Action logs on the Case '
-                    + '(for example a missing simulation reference).');
-            }
-            this.statusMessage = 'Sending the selected documents to the customer... this can take up to a minute.';
-            const result = await sendSelectedDocuments({
-                recordId: this.recordId,
-                draftEnvelopeId,
-                documentNames: names,
-                includeManagerCheques: includeCheques
-            });
-            if (!result || !result.success) {
-                throw new Error((result && result.message) || 'The documents could not be sent.');
-            }
-            this.loadingSpinner = false;
-            this.statusMessage = null;
-            this.documents = this.documents.map((d) => this.withSelection(d, false));
-            this.showToast('Documents sent', result.message, 'success');
-        } catch (error) {
-            this.handleError(error);
+        if (mode === 'preview') {
+            this.previewFile(doc.documentId);
+        } else {
+            this.downloadFile(doc.documentId);
+            this.showToast('Downloading', `${doc.name} is downloading to your computer.`, 'success');
         }
     }
 

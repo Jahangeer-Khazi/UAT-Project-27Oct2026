@@ -71,38 +71,19 @@
     --slds-c-icon-color-foreground-default: #0176d3; /* expand arrow of the Manager's Cheque row */
 }
 
-/* Confirmation pop-up of "Send to Customer by Email": above the documents window */
-.docs-confirm {
-    z-index: 9101;
+/* Received date column */
+.docs-col-received {
+    width: 11rem;
+    white-space: nowrap;
 }
 
-.docs-confirm-backdrop {
-    z-index: 9100;
-}
-
-.docs-confirm-icon {
-    --slds-c-icon-color-foreground-default: #181818;
-}
-
-.docs-confirm-body {
-    font-size: 0.875rem;
-    line-height: 1.5;
-}
-
-.docs-confirm-warning {
-    background: #fef1e5;
-    border-left: 4px solid #dd7a01;
-    border-radius: 0.125rem;
-    padding: 0.625rem 0.75rem;
-    margin-bottom: 0.75rem;
-}
-
-.docs-confirm-warning-title {
-    font-weight: 700;
-    color: #8c4b02;
-}
-
-.docs-confirm-signed {
-    color: #8c4b02;
-    font-size: 0.8125rem;
+/* Message shown instead of the table (not signed yet, no envelope, ...) */
+.docs-notice {
+    display: flex;
+    align-items: flex-start;
+    padding: 1rem;
+    border: 1px solid #c9c9c9;
+    border-left: 4px solid #0176d3;
+    border-radius: 0.25rem;
+    background: #f3f9ff;
 }

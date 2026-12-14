@@ -190,4 +190,70 @@ private class DocuSignDocumentViewerControllerTest {
         Test.stopTest();
         System.assert(thrown, 'The DocuSign error should be shown');
     }
+
+    // ---------- getSignedDocuments (View Documents) ----------
+
+    private static Id addCaseFile(Id caseId, String title, String extension) {
+        ContentVersion cv = new ContentVersion(Title = title, PathOnClient = title + '.' + extension,
+                                               VersionData = Blob.valueOf('%PDF-1.4 signed'), FirstPublishLocationId = caseId);
+        insert cv;
+        return [SELECT ContentDocumentId FROM ContentVersion WHERE Id = :cv.Id].ContentDocumentId;
+    }
+
+    @isTest
+    static void listsSignedFilesOfCompletedEnvelope() {
+        Id caseId = getCase().Id;
+        update new dfsle__EnvelopeStatus__c(Id = [SELECT Id FROM dfsle__EnvelopeStatus__c LIMIT 1].Id,
+                                            dfsle__Status__c = 'Completed');
+        Id signedId = addCaseFile(caseId, 'Loan Application Form_ila', 'pdf');
+        addCaseFile(caseId, 'Customer passport', 'pdf');            // not a DocuSign document
+        addCaseFile(caseId, 'Loan Application Form photo', 'png'); // not a PDF
+
+        Test.startTest();
+        Map<String, Object> result = DocuSignDocumentViewerController.getSignedDocuments(caseId);
+        Test.stopTest();
+
+        System.assertEquals(true, result.get('hasEnvelope'));
+        System.assertEquals(true, result.get('signed'));
+        System.assertEquals('Completed', result.get('status'));
+        System.assertEquals(ENVELOPE_ID, result.get('envelopeId'));
+        List<Map<String, Object>> docs = (List<Map<String, Object>>) result.get('documents');
+        System.assertEquals(1, docs.size(), 'Only the signed PDF matching the DocuSign keywords');
+        System.assertEquals(signedId, docs[0].get('contentDocumentId'));
+        System.assertEquals('Loan Application Form_ila', docs[0].get('name'));
+        System.assertNotEquals(null, docs[0].get('receivedOn'));
+    }
+
+    @isTest
+    static void sortsNewestSigningFirst() {
+        Datetime now = Datetime.now();
+        List<DocuSignDocumentViewerController.SignedFile> files = new List<DocuSignDocumentViewerController.SignedFile>{
+            new DocuSignDocumentViewerController.SignedFile(null, 'Tax Invoice', now.addDays(-2)),
+            new DocuSignDocumentViewerController.SignedFile(null, 'Promissory Note', now),
+            new DocuSignDocumentViewerController.SignedFile(null, 'Loan Application Form', now)
+        };
+        files.sort();
+        System.assertEquals('Loan Application Form', files[0].name, 'Newest first, then by title');
+        System.assertEquals('Promissory Note', files[1].name);
+        System.assertEquals('Tax Invoice', files[2].name, 'The older signing comes last');
+    }
+
+    @isTest
+    static void notSignedYetReturnsNoDocuments() {
+        Id caseId = getCase().Id;
+        addCaseFile(caseId, 'Loan Application Form_ila', 'pdf');
+        Map<String, Object> result = DocuSignDocumentViewerController.getSignedDocuments(caseId);
+        System.assertEquals(true, result.get('hasEnvelope'));
+        System.assertEquals(false, result.get('signed'), 'The envelope is only Delivered');
+        System.assertEquals('Delivered', result.get('status'));
+        System.assertEquals(0, ((List<Object>) result.get('documents')).size());
+    }
+
+    @isTest
+    static void noEnvelopeSentYet() {
+        delete [SELECT Id FROM dfsle__EnvelopeStatus__c];
+        Map<String, Object> result = DocuSignDocumentViewerController.getSignedDocuments(getCase().Id);
+        System.assertEquals(false, result.get('hasEnvelope'));
+        System.assertEquals(false, result.get('signed'));
+    }
 }

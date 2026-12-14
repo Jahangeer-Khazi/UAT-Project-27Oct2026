@@ -61,7 +61,7 @@
                 </template>
             </template>
 
-            <!-- View Documents: modal with one row per document of the latest sent envelope -->
+            <!-- View Documents: modal with the customer-signed documents received on the Case -->
             <template if:true={showDocuments}>
                 <section role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="docs-modal-heading"
                          class="slds-modal slds-fade-in-open slds-modal_medium" onkeydown={handleModalKeydown}>
@@ -72,11 +72,13 @@
                         </button>
 
                         <div class="slds-modal__header">
-                            <h1 id="docs-modal-heading" class="slds-modal__title slds-hyphenate">Loan Documents</h1>
-                            <p class="slds-m-top_x-small slds-text-color_weak">
-                                Envelope {documentsEnvelopeId}
-                                <lightning-badge label={documentsStatus} class="slds-m-left_x-small"></lightning-badge>
-                            </p>
+                            <h1 id="docs-modal-heading" class="slds-modal__title slds-hyphenate">Signed Documents</h1>
+                            <template lwc:if={hasEnvelope}>
+                                <p class="slds-m-top_x-small slds-text-color_weak">
+                                    Envelope {documentsEnvelopeId}
+                                    <lightning-badge label={documentsStatus} class="slds-m-left_x-small"></lightning-badge>
+                                </p>
+                            </template>
                         </div>
 
                         <div class="slds-modal__content slds-p-around_medium docs-modal-body">
@@ -89,7 +91,7 @@
 
                             <template if:true={hasDocuments}>
                                 <p class="slds-m-bottom_small slds-text-body_small slds-text-color_weak">
-                                    Tick a document, then choose Preview or Download &mdash; or send the ticked documents to the customer.
+                                    Documents signed by the customer. Tick a document, then choose Preview or Download.
                                 </p>
                                 <table class="slds-table slds-table_bordered slds-table_cell-buffer slds-table_striped" aria-label="Loan documents">
                                     <thead>
@@ -106,6 +108,7 @@
                                                 </lightning-input>
                                             </th>
                                             <th scope="col"><div class="slds-truncate" title="File name">File name</div></th>
+                                            <th scope="col" class="docs-col-received"><div class="slds-truncate" title="Received in CRM">Received in CRM</div></th>
                                             <th scope="col" class="docs-col-actions"><div class="slds-truncate slds-text-align_right" title="Actions">Actions</div></th>
                                         </tr>
                                     </thead>
@@ -127,6 +130,10 @@
                                                     </td>
                                                     <td class="docs-child-name">
                                                         <div class="slds-truncate" title={row.name}>{row.name}</div>
+                                                    </td>
+                                                    <td class="docs-col-received">
+                                                        <lightning-formatted-date-time value={row.receivedOn} year="numeric" month="short" day="2-digit"
+                                                            hour="2-digit" minute="2-digit"></lightning-formatted-date-time>
                                                     </td>
                                                     <td class="docs-col-actions">
                                                         <div class="slds-grid slds-grid_align-end">
@@ -175,6 +182,10 @@
                                                             </template>
                                                         </div>
                                                     </td>
+                                                    <td class="docs-col-received">
+                                                        <lightning-formatted-date-time value={row.receivedOn} year="numeric" month="short" day="2-digit"
+                                                            hour="2-digit" minute="2-digit"></lightning-formatted-date-time>
+                                                    </td>
                                                     <td class="docs-col-actions">
                                                         <div class="slds-grid slds-grid_align-end">
                                                             <lightning-button label="Preview" variant="brand" icon-name="utility:preview"
@@ -193,80 +204,26 @@
                                     </tbody>
                                 </table>
                             </template>
-                            <template if:false={hasDocuments}>
-                                <p class="slds-text-align_center slds-p-around_large slds-text-color_weak">
-                                    This DocuSign envelope has no documents.
-                                </p>
+                            <template lwc:if={documentsNotice}>
+                                <div class="docs-notice">
+                                    <lightning-icon icon-name="utility:info" size="small" alternative-text="Information"
+                                                    class="slds-m-right_small"></lightning-icon>
+                                    <p>{documentsNotice}</p>
+                                </div>
                             </template>
                         </div>
 
                         <div class="slds-modal__footer docs-modal-footer">
-                            <span class="slds-text-body_small docs-selection-summary">{selectionSummary}</span>
+                            <span class="slds-text-body_small docs-selection-summary">
+                                <template lwc:if={hasDocuments}>{selectionSummary}</template>
+                            </span>
                             <div>
-                                <lightning-button label="Close" onclick={closeDocuments} disabled={isBusy} class="slds-m-right_x-small"></lightning-button>
-                                <lightning-button
-                                    label="Send to Customer by Email"
-                                    variant="brand"
-                                    icon-name="utility:email"
-                                    onclick={handleSendSelected}
-                                    disabled={sendSelectedDisabled}>
-                                </lightning-button>
+                                <lightning-button label="Close" onclick={closeDocuments} disabled={isBusy}></lightning-button>
                             </div>
                         </div>
                     </div>
                 </section>
                 <div class="slds-backdrop slds-backdrop_open" role="presentation"></div>
-
-                <!-- Confirmation pop-up of "Send to Customer by Email" (on top of the documents window) -->
-                <template lwc:if={confirmDialog}>
-                    <section role="alertdialog" tabindex="-1" aria-modal="true" aria-labelledby="docs-confirm-heading"
-                             aria-describedby="docs-confirm-body" class="slds-modal slds-fade-in-open slds-modal_prompt docs-confirm"
-                             onkeydown={handleConfirmKeydown}>
-                        <div class="slds-modal__container docs-modal">
-                            <div class="slds-modal__header slds-theme_warning slds-theme_alert-texture">
-                                <h1 id="docs-confirm-heading" class="slds-text-heading_medium">
-                                    <template lwc:if={confirmDialog.isWarning}>
-                                        <lightning-icon icon-name="utility:warning" size="small" alternative-text="Warning"
-                                                        class="slds-m-right_x-small docs-confirm-icon"></lightning-icon>
-                                    </template>
-                                    {confirmDialog.title}
-                                </h1>
-                            </div>
-                            <div id="docs-confirm-body" class="slds-modal__content slds-p-around_medium docs-confirm-body">
-                                <template lwc:if={confirmDialog.warning}>
-                                    <div class="docs-confirm-warning">
-                                        <p class="docs-confirm-warning-title">{confirmDialog.warning}</p>
-                                        <p>Sending creates a <strong>new</strong> DocuSign envelope: the customer will be asked to <strong>sign new copies</strong> with today's loan details.</p>
-                                        <p class="slds-m-top_xx-small">The documents the customer already signed stay on the Case. When the customer signs the new copies, they are added as additional files.</p>
-                                    </div>
-                                </template>
-                                <p>DocuSign will email {confirmDialog.countText} to <strong>{confirmDialog.customerName}</strong> at <strong>{confirmDialog.email}</strong> for signing:</p>
-                                <ul class="slds-list_dotted slds-m-vertical_small">
-                                    <template for:each={confirmDialog.items} for:item="item">
-                                        <li key={item.key}>
-                                            {item.label}
-                                            <template lwc:if={item.isSigned}>
-                                                <span class="docs-confirm-signed">&nbsp;&mdash; signed <lightning-formatted-date-time value={item.signedOn} year="numeric" month="2-digit" day="2-digit" hour="2-digit" minute="2-digit"></lightning-formatted-date-time>{item.signedByText}</span>
-                                            </template>
-                                        </li>
-                                    </template>
-                                </ul>
-                                <template lwc:if={confirmDialog.certificateTicked}>
-                                    <p class="slds-text-body_small slds-text-color_weak slds-m-bottom_small">
-                                        The Certificate of Completion is not sent; DocuSign creates a new one when the customer signs.
-                                    </p>
-                                </template>
-                                <p>{confirmDialog.question}</p>
-                            </div>
-                            <div class="slds-modal__footer">
-                                <lightning-button label="Cancel" onclick={handleConfirmCancel}
-                                                  class="slds-m-right_x-small docs-confirm-cancel"></lightning-button>
-                                <lightning-button label={confirmDialog.okLabel} variant="brand" onclick={handleConfirmOk}></lightning-button>
-                            </div>
-                        </div>
-                    </section>
-                    <div class="slds-backdrop slds-backdrop_open docs-confirm-backdrop" role="presentation"></div>
-                </template>
             </template>
 
             <template if:true={envelopeId}>

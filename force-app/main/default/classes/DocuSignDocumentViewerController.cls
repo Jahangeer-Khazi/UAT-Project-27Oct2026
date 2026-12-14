@@ -1,15 +1,13 @@
 /**
  * @description  Backend of the "View Documents" button (LWC lWC04_TestDocuSignEmbeddedSigning).
- *               Lists the documents of the Case's latest SENT / DELIVERED / COMPLETED DocuSign envelope with the
- *               FULL loan pack (for example the one created by "Generate Documents"; partial envelopes sent by
- *               DocuSignSelectedDocumentsSender are skipped) and returns ONE document as a PDF file
- *               with its pre-filled values, so the user can preview it in Salesforce or download it.
- *               - Only sent envelopes are used: DocuSign writes the field values into the PDF only once an
- *                 envelope is sent (drafts come back blank).
- *               - The file is saved in the clicking user's PRIVATE Files library, not on the Case: the document
- *                 names (e.g. "Loan Application Form_ila") match Label.Loans_DocuSignFilesKeywords, so attaching
- *                 them to the Case would make ContentDocumentLinkTrigger create Content__c records for them.
- *               - The file is deleted automatically by DocuSignPackCleanupJob after FILE_CLEANUP_DELAY_MINUTES.
+ *               getSignedDocuments (used by View Documents): the documents the customer has SIGNED, i.e. the PDF
+ *               files that DocuSign wrote back to the Case after the Case's latest sent envelope was completed.
+ *               They are the Case files whose title matches Label.Loans_DocuSignFilesKeywords (the same rule
+ *               ContentDocumentLinkTriggerHandler uses for the DocuSign Documents tab). No DocuSign call is made:
+ *               Preview and Download open the Case file itself.
+ *               getEnvelopeDocuments / getDocumentFile (no longer used by the LWC, kept for reference): list the
+ *               documents of the latest full-pack envelope in DocuSign and return ONE of them as a temporary,
+ *               private PDF file that DocuSignPackCleanupJob deletes after FILE_CLEANUP_DELAY_MINUTES.
  *               Requires the Docusign_eSign Named Credential (permission set "Named Credentials For Docusing Demo").
  */
 public without sharing class DocuSignDocumentViewerController {
@@ -21,6 +19,101 @@ public without sharing class DocuSignDocumentViewerController {
     // DocuSign's document id and our display name for the Certificate of Completion
     public static final String CERTIFICATE_DOCUMENT_ID = 'certificate';
     public static final String CERTIFICATE_NAME = 'Certificate of Completion';
+    // DocuSign status of an envelope the customer has finished signing
+    public static final String SIGNED_STATUS = 'Completed';
+
+    /**
+     * @description  For View Documents: the customer-signed documents of the Case.
+     *               Looks at the Case's latest SENT / DELIVERED / COMPLETED envelope:
+     *               - none            -> hasEnvelope false (nothing was sent to the customer yet);
+     *               - not Completed   -> signed false (the customer has not finished signing);
+     *               - Completed       -> signed true, with the signed PDF files on the Case (newest first).
+     * @return       hasEnvelope, envelopeId, status, signed, documents [{ contentDocumentId, name, receivedOn }].
+     **/
+    @AuraEnabled
+    public static Map<String, Object> getSignedDocuments(Id recordId) {
+        Map<String, Object> result = new Map<String, Object>{
+            'hasEnvelope' => false, 'envelopeId' => null, 'status' => null, 'signed' => false,
+            'documents' => new List<Map<String, Object>>()
+        };
+        List<dfsle__EnvelopeStatus__c> latest = [
+            SELECT dfsle__DocuSignId__c, dfsle__Status__c
+            FROM dfsle__EnvelopeStatus__c
+            WHERE dfsle__SourceId__c = :recordId
+              AND dfsle__Status__c IN :SENT_STATUSES
+              AND dfsle__DocuSignId__c != null
+            ORDER BY CreatedDate DESC
+            LIMIT 1
+        ];
+        if (latest.isEmpty()) {
+            return result;
+        }
+        result.put('hasEnvelope', true);
+        result.put('envelopeId', latest[0].dfsle__DocuSignId__c);
+        result.put('status', latest[0].dfsle__Status__c);
+        if (latest[0].dfsle__Status__c != SIGNED_STATUS) {
+            return result;
+        }
+        result.put('signed', true);
+        result.put('documents', signedFiles(recordId));
+        return result;
+    }
+
+    // PDF files on the Case whose title contains one of the DocuSign file keywords, newest first.
+    private static List<Map<String, Object>> signedFiles(Id recordId) {
+        List<String> keywords = new List<String>();
+        for (String word : System.Label.Loans_DocuSignFilesKeywords.split(';')) {
+            if (String.isNotBlank(word)) {
+                keywords.add(word.trim().toLowerCase());
+            }
+        }
+        List<SignedFile> files = new List<SignedFile>();
+        for (ContentDocumentLink link : [
+            SELECT ContentDocumentId, ContentDocument.Title, ContentDocument.FileExtension, ContentDocument.CreatedDate
+            FROM ContentDocumentLink
+            WHERE LinkedEntityId = :recordId
+        ]) {
+            String title = link.ContentDocument.Title;
+            if (title == null || link.ContentDocument.FileExtension == null
+                || link.ContentDocument.FileExtension.toLowerCase() != 'pdf') {
+                continue;
+            }
+            for (String word : keywords) {
+                if (title.toLowerCase().contains(word)) {
+                    files.add(new SignedFile(link.ContentDocumentId, stripPdfExtension(title), link.ContentDocument.CreatedDate));
+                    break;
+                }
+            }
+        }
+        files.sort();
+        List<Map<String, Object>> documents = new List<Map<String, Object>>();
+        for (SignedFile f : files) {
+            documents.add(new Map<String, Object>{
+                'contentDocumentId' => f.contentDocumentId, 'name' => f.name, 'receivedOn' => f.receivedOn
+            });
+        }
+        return documents;
+    }
+
+    // Newest file first; files received at the same time in title order.
+    @TestVisible
+    private class SignedFile implements Comparable {
+        @TestVisible Id contentDocumentId;
+        @TestVisible String name;
+        @TestVisible Datetime receivedOn;
+        @TestVisible SignedFile(Id contentDocumentId, String name, Datetime receivedOn) {
+            this.contentDocumentId = contentDocumentId;
+            this.name = name;
+            this.receivedOn = receivedOn;
+        }
+        public Integer compareTo(Object other) {
+            SignedFile o = (SignedFile) other;
+            if (receivedOn != o.receivedOn) {
+                return receivedOn > o.receivedOn ? -1 : 1;
+            }
+            return name.compareTo(o.name);
+        }
+    }
 
     /**
      * @description  Documents of the Case's latest sent envelope.
