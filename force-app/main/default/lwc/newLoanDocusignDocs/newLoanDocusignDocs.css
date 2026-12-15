@@ -105,3 +105,22 @@
     background: #e3f6e9;
     color: #1d7a3c;
 }
+
+.docs-status_waiting {
+    border-color: #9a5b00;
+    background: #fff3dc;
+    color: #9a5b00;
+}
+
+/* Instructions above the table (envelope Sent / Delivered): amber box */
+.docs-instructions {
+    margin-bottom: 0.75rem;
+    padding: 0.625rem 0.875rem;
+    border: 1px solid #d8dde6;
+    border-left: 4px solid #9a5b00;
+    border-radius: 0.25rem;
+    background: #fff3dc;
+    color: #181818;
+    font-size: 0.875rem;
+    line-height: 1.5;
+}

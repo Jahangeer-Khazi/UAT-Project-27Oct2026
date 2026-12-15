@@ -180,9 +180,13 @@ export default class NewLoanDocusignDocs extends LightningElement {
         return !!this.documentsEnvelopeId;
     }
 
-    // Envelope status pill: green for Completed, grey for Sent / Delivered
+    // Envelope status pill: green for Completed, amber for Sent / Delivered (waiting for signing)
     get statusBadgeClass() {
-        return `docs-status${this.documentsStatus === 'Completed' ? ' docs-status_completed' : ''}`;
+        if (this.documentsStatus === 'Completed') {
+            return 'docs-status docs-status_completed';
+        }
+        return this.documentsStatus === 'Sent' || this.documentsStatus === 'Delivered'
+            ? 'docs-status docs-status_waiting' : 'docs-status';
     }
 
     get hasDocuments() {
