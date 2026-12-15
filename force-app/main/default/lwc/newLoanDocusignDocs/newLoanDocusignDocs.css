@@ -71,13 +71,17 @@
     color: #444444;
 }
 
-/* Message shown instead of the table (not signed yet, no envelope, ...) */
+/* Message shown instead of the table (already signed, no envelope, ...): Salesforce warning colours */
 .docs-notice {
     display: flex;
     align-items: flex-start;
     padding: 1rem;
-    border: 1px solid #c9c9c9;
-    border-left: 4px solid #0176d3;
+    border: 1px solid #dd7a01;
     border-radius: 0.25rem;
-    background: #f3f9ff;
+    background: #fe9339;
+    color: #181818;
+}
+
+.docs-notice lightning-icon {
+    --slds-c-icon-color-foreground-default: #181818;
 }
