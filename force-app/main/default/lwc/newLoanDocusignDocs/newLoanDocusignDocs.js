@@ -279,17 +279,81 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
             return;
         }
         if (mode === 'preview') {
-            this[NavigationMixin.Navigate]({
-                type: 'standard__namedPage',
-                attributes: { pageName: 'filePreview' },
-                state: { selectedRecordId: doc.documentId }
-            });
+            this.previewInViewer(doc);
         } else {
             this[NavigationMixin.Navigate]({
                 type: 'standard__webPage',
                 attributes: { url: `/sfc/servlet.shepherd/document/download/${doc.documentId}` }
             }, false);
             this.showToast('Downloading', `${doc.name} is downloading to your computer.`, 'success');
+        }
+    }
+
+    /**
+     * Preview of one document in the same full-screen viewer as Preview All. Salesforce's own file preview opens
+     * BEHIND the quick action window, which then covers part of the document.
+     * The viewer shows a copy with the document name as its PDF title; its Download saves the original signed file.
+     * A file too large to load here (see getSignedFileContent) opens in Salesforce's file preview instead.
+     */
+    async previewInViewer(doc) {
+        this.loadingSpinner = true;
+        this.statusMessage = `Opening ${doc.name}...`;
+        let bytes;
+        try {
+            const base64 = await getSignedFileContent({ recordId: this.recordId, contentDocumentId: doc.documentId });
+            bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        } catch (error) {
+            const message = (error && error.body && error.body.message) || '';
+            if (message.includes('too large')) {
+                this.loadingSpinner = false;
+                this.statusMessage = null;
+                this.openStandardPreview(doc.documentId);
+            } else {
+                this.handleError(error);
+            }
+            return;
+        }
+        const original = new Blob([bytes], { type: 'application/pdf' });
+        const shown = await this.copyWithTitle(bytes, doc.name);
+        this.loadingSpinner = false;
+        this.statusMessage = null;
+        await PdfViewer.open({
+            size: 'full',
+            label: doc.name,
+            description: 'Signed by the customer',
+            pdfBlob: shown || original,
+            downloadBlob: original,
+            fileName: `${doc.name}.pdf`
+        });
+    }
+
+    // A copy of the PDF whose title is the document name (otherwise the viewer bar can show a random id);
+    // null if it cannot be made, and the original is shown instead
+    async copyWithTitle(bytes, title) {
+        try {
+            await this.loadPdfLib();
+            const pdf = await this.pdfLib.PDFDocument.load(bytes, { ignoreEncryption: true });
+            pdf.setTitle(title, { showInWindowTitleBar: true });
+            return new Blob([await pdf.save()], { type: 'application/pdf' });
+        } catch (error) {
+            console.warn(`Showing ${title} without a title`, error);
+            return null;
+        }
+    }
+
+    openStandardPreview(contentDocumentId) {
+        this[NavigationMixin.Navigate]({
+            type: 'standard__namedPage',
+            attributes: { pageName: 'filePreview' },
+            state: { selectedRecordId: contentDocumentId }
+        });
+    }
+
+    async loadPdfLib() {
+        if (!this.pdfLib) {
+            this.statusMessage = 'Loading the PDF tools...';
+            await loadScript(this, PDF_LIB);
+            this.pdfLib = window.PDFLib;
         }
     }
 
@@ -353,11 +417,7 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
         const skipped = [];
         let added = 0;
         try {
-            if (!this.pdfLib) {
-                this.statusMessage = 'Loading the PDF tools...';
-                await loadScript(this, PDF_LIB);
-                this.pdfLib = window.PDFLib;
-            }
+            await this.loadPdfLib();
             const combined = await this.pdfLib.PDFDocument.create();
             for (let i = 0; i < files.length; i++) {
                 const file = files[i];

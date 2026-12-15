@@ -6,9 +6,10 @@ const MARGIN_TOP_PX = 16;
 const MARGIN_SIDE_SHARE = 0.03; // of the screen width
 
 /**
- * Full-screen window with one PDF (the combined signed documents of newLoanDocusignDocs): Download,
- * Maximize / Restore and Close (or Esc).
+ * Full-screen window with one PDF (one signed document, or the combined signed documents of newLoanDocusignDocs):
+ * Download, Maximize / Restore and Close (or Esc).
  * Opened with NewLoanDocusignDocsPdfViewer.open({ size: 'full', label, description, pdfBlob, fileName }).
+ * Optional downloadBlob: the file that Download saves when it differs from the one shown (the original signed file).
  *
  * The standard modal body is too short for a PDF, so the viewer covers the screen itself (position: fixed).
  * Inside a Salesforce modal, "fixed" is measured from the modal's frame, not from the screen. The viewer therefore
@@ -17,6 +18,7 @@ const MARGIN_SIDE_SHARE = 0.03; // of the screen width
 export default class NewLoanDocusignDocsPdfViewer extends LightningModal {
     @api pdfBlob;
     @api fileName;
+    @api downloadBlob;
     pdfUrl;
     maximized = false;
     measured = false;
@@ -92,7 +94,7 @@ export default class NewLoanDocusignDocsPdfViewer extends LightningModal {
     }
 
     handleDownload() {
-        NewLoanDocusignDocsPdfViewer.saveBlob(this.pdfBlob, this.fileName);
+        NewLoanDocusignDocsPdfViewer.saveBlob(this.downloadBlob || this.pdfBlob, this.fileName);
     }
 
     handleClose() {
