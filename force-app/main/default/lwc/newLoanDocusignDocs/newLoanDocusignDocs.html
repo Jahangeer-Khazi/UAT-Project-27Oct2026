@@ -131,10 +131,15 @@
             </table>
             </template>
             <template lwc:if={documentsNotice}>
-                <div class="docs-notice">
-                    <lightning-icon icon-name="utility:warning" size="small" alternative-text="Warning"
-                                    class="slds-m-right_small"></lightning-icon>
-                    <p>{documentsNotice}</p>
+                <div class={noticeClass}>
+                    <template lwc:if={isSignedNotice}>
+                        <p>{documentsNotice}</p>
+                    </template>
+                    <template lwc:else>
+                        <lightning-icon icon-name="utility:warning" size="small" alternative-text="Warning"
+                                        class="slds-m-right_small"></lightning-icon>
+                        <p>{documentsNotice}</p>
+                    </template>
                 </div>
             </template>
         </div>

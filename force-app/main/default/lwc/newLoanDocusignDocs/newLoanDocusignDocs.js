@@ -180,6 +180,15 @@ export default class NewLoanDocusignDocs extends LightningElement {
         return !!this.documentsEnvelopeId;
     }
 
+    // Message box: green for a Completed envelope (already signed), orange warning otherwise
+    get isSignedNotice() {
+        return this.documentsStatus === 'Completed';
+    }
+
+    get noticeClass() {
+        return this.isSignedNotice ? 'docs-notice docs-notice_signed' : 'docs-notice';
+    }
+
     // Envelope status pill: green for Completed, amber for Sent / Delivered (waiting for signing)
     get statusBadgeClass() {
         if (this.documentsStatus === 'Completed') {

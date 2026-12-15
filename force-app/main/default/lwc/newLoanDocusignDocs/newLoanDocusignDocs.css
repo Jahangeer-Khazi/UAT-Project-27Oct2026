@@ -124,3 +124,14 @@
     font-size: 0.875rem;
     line-height: 1.5;
 }
+
+/* Message for a Completed envelope (already signed): green box */
+.docs-notice.docs-notice_signed {
+    padding: 0.625rem 0.875rem;
+    border: 1px solid #d8dde6;
+    border-left: 4px solid #1d7a3c;
+    background: #e3f6e9;
+    color: #181818;
+    font-size: 0.875rem;
+    line-height: 1.5;
+}
