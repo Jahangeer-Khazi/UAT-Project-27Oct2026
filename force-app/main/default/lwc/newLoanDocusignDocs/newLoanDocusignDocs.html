@@ -5,7 +5,7 @@
             <template lwc:if={hasEnvelope}>
                 <p class="slds-text-align_center slds-text-color_weak slds-m-bottom_small">
                     Envelope {documentsEnvelopeId}
-                    <lightning-badge label={documentsStatus} class="slds-m-left_x-small"></lightning-badge>
+                    <span class={statusBadgeClass}>{documentsStatus}</span>
                 </p>
             </template>
             <template lwc:if={loadingSpinner}>

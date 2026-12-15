@@ -85,3 +85,23 @@
 .docs-notice lightning-icon {
     --slds-c-icon-color-foreground-default: #181818;
 }
+
+/* Envelope status next to the envelope id */
+.docs-status {
+    display: inline-block;
+    margin-left: 0.5rem;
+    padding: 0.125rem 0.75rem;
+    border: 1px solid #c9c9c9;
+    border-radius: 1rem;
+    background: #f3f3f3;
+    color: #181818;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    line-height: 1.25rem;
+}
+
+.docs-status_completed {
+    border-color: #1d7a3c;
+    background: #e3f6e9;
+    color: #1d7a3c;
+}
