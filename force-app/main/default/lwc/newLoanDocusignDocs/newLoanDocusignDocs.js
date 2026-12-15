@@ -1,11 +1,10 @@
 import { LightningElement, api, track } from 'lwc';
-import { NavigationMixin } from 'lightning/navigation';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import { CloseActionScreenEvent } from 'lightning/actions';
 import { loadScript } from 'lightning/platformResourceLoader';
 import PDF_LIB from '@salesforce/resourceUrl/pdfMergeLibrary'; // pdf-lib, already used by documentPreviewAndDownload
-import getSignedDocuments from '@salesforce/apex/DocuSignDocumentViewerController.getSignedDocuments';
-import getSignedFileContent from '@salesforce/apex/DocuSignDocumentViewerController.getSignedFileContent';
+import getDocumentsForSigning from '@salesforce/apex/DocuSignDocumentViewerController.getDocumentsForSigning';
+import getEnvelopeDocumentContent from '@salesforce/apex/DocuSignDocumentViewerController.getEnvelopeDocumentContent';
 import PdfViewer from 'c/newLoanDocusignDocsPdfViewer';
 
 // All Manager's Cheque pages are shown as ONE row (ila and Alburaq file names)
@@ -23,11 +22,12 @@ const WIDE_ACTION_STYLE = `
 
 /**
  * "Generate Documents" quick action on the loan Case (Case.Generate_Documents).
- * Same functionality as the "View Documents" button of lWC04_TestDocuSignEmbeddedSigning:
- * the documents the customer has signed (files on the Case, latest signing, in the envelope's order),
- * Preview / Download of one document, and Preview All / Download All of all documents as one PDF.
+ * While the Case's latest DocuSign envelope is Sent or Delivered (not signed yet): the envelope's documents, read
+ * from DocuSign with the customer's details filled in, so staff can print them for a customer (e.g. VIP) who signs
+ * by hand at the branch. Preview / Download of one document, and Preview All / Download All of all documents as one
+ * PDF. A Completed envelope (already signed in DocuSign) or no envelope shows a message only.
  */
-export default class NewLoanDocusignDocs extends NavigationMixin(LightningElement) {
+export default class NewLoanDocusignDocs extends LightningElement {
     _recordId;
     loaded = false;
 
@@ -46,9 +46,9 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
 
     @track loadingSpinner = false;
     statusMessage;
-    // [{ key, documentId (ContentDocumentId), name, receivedOn, selected }] plus ONE Manager's Cheque group entry:
-    // { key: MANAGER_CHEQUE_KEY, isGroup: true, documentId (cheque 1), name, receivedOn, selected, expanded,
-    //   children: [{ key, documentId, name, fileName, receivedOn, selected }] }
+    // [{ key, documentId (DocuSign document id), name, sentOn, selected }] plus ONE Manager's Cheque group entry:
+    // { key: MANAGER_CHEQUE_KEY, isGroup: true, documentId (cheque 1), name, sentOn, selected, expanded,
+    //   children: [{ key, documentId, name, fileName, sentOn, selected }] }
     @track documents = [];
     documentsEnvelopeId;
     documentsStatus;
@@ -72,14 +72,14 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
     // ---------- loading ----------
     async loadDocuments() {
         this.loadingSpinner = true;
-        this.statusMessage = 'Loading the signed documents...';
+        this.statusMessage = 'Loading the documents from DocuSign...';
         try {
-            const result = await getSignedDocuments({ recordId: this.recordId });
+            const result = await getDocumentsForSigning({ recordId: this.recordId });
             this.documentsEnvelopeId = result.envelopeId;
             this.documentsStatus = result.status;
             this.documentsCaseNumber = result.caseNumber;
-            this.documents = this.buildDocumentEntries(result.documents || []);
-            this.documentsNotice = this.signedNotice(result);
+            this.documents = this.buildDocumentEntries(result.documents || [], result.sentOn);
+            this.documentsNotice = this.forSigningNotice(result);
             this.loadingSpinner = false;
             this.statusMessage = null;
         } catch (error) {
@@ -87,24 +87,24 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
         }
     }
 
-    // Message shown when there is no signed document to list
-    signedNotice(result) {
+    // Message shown when there is no document to list
+    forSigningNotice(result) {
         if (!result.hasEnvelope) {
             return 'No DocuSign documents have been sent to the customer for this Case yet.';
         }
-        if (!result.signed) {
-            return `The customer has not signed the documents yet (DocuSign status: ${result.status}). `
-                + 'The signed documents will be shown here once the customer completes the signing.';
+        if (!result.forSigning) {
+            return `The customer has already signed these documents in DocuSign (status: ${result.status}). `
+                + 'Documents for signing by hand are shown only while the envelope is Sent or Delivered.';
         }
         if (!result.documents || result.documents.length === 0) {
-            return 'The customer has signed the documents, but they have not been received in CRM yet. '
-                + 'Please try again in a few minutes.';
+            return 'The DocuSign envelope of this Case has no documents.';
         }
         return null;
     }
 
-    // Groups the Manager's Cheque pages (one file per cheque) into one entry, at the first cheque's position
-    buildDocumentEntries(documents) {
+    // Groups the Manager's Cheque pages (one document per cheque) into one entry, at the first cheque's position.
+    // sentOn: when the envelope was sent to the customer (the same for every document).
+    buildDocumentEntries(documents, sentOn) {
         const entries = [];
         let group = null;
         documents.forEach((d) => {
@@ -113,22 +113,22 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
                     group = {
                         key: MANAGER_CHEQUE_KEY,
                         isGroup: true,
-                        documentId: d.contentDocumentId,
+                        documentId: d.documentId,
                         name: MANAGER_CHEQUE_NAME,
-                        receivedOn: d.receivedOn,
+                        sentOn,
                         selected: false,
                         expanded: false,
                         children: []
                     };
                     entries.push(group);
                 }
-                group.children.push({ documentId: d.contentDocumentId, receivedOn: d.receivedOn });
+                group.children.push({ documentId: d.documentId });
             } else {
                 entries.push({
-                    key: d.contentDocumentId,
-                    documentId: d.contentDocumentId,
+                    key: d.documentId,
+                    documentId: d.documentId,
                     name: d.name,
-                    receivedOn: d.receivedOn,
+                    sentOn,
                     selected: false
                 });
             }
@@ -140,7 +140,7 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
                 documentId: c.documentId,
                 name: `Cheque ${i + 1} of ${total}`,
                 fileName: `${MANAGER_CHEQUE_NAME} ${i + 1} of ${total}`,
-                receivedOn: c.receivedOn,
+                sentOn,
                 selected: false
             }));
         }
@@ -271,7 +271,7 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
         return null;
     }
 
-    // The signed document is a Salesforce file on the Case: open it directly
+    // The document is read from DocuSign (Apex), then shown or saved in the browser
     openDocument(documentId, mode) {
         const doc = this.findDocument(documentId);
         if (!doc || !doc.selected) {
@@ -281,36 +281,45 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
         if (mode === 'preview') {
             this.previewInViewer(doc);
         } else {
-            this[NavigationMixin.Navigate]({
-                type: 'standard__webPage',
-                attributes: { url: `/sfc/servlet.shepherd/document/download/${doc.documentId}` }
-            }, false);
+            this.downloadDocument(doc);
+        }
+    }
+
+    // One document from DocuSign as PDF bytes (one Apex call)
+    async fetchDocumentBytes(documentId) {
+        const base64 = await getEnvelopeDocumentContent({
+            recordId: this.recordId, envelopeId: this.documentsEnvelopeId, documentId
+        });
+        return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    }
+
+    async downloadDocument(doc) {
+        this.loadingSpinner = true;
+        this.statusMessage = `Downloading ${doc.name}...`;
+        try {
+            const bytes = await this.fetchDocumentBytes(doc.documentId);
+            this.loadingSpinner = false;
+            this.statusMessage = null;
+            PdfViewer.saveBlob(new Blob([bytes], { type: 'application/pdf' }), `${doc.name}.pdf`);
             this.showToast('Downloading', `${doc.name} is downloading to your computer.`, 'success');
+        } catch (error) {
+            this.handleError(error);
         }
     }
 
     /**
-     * Preview of one document in the same full-screen viewer as Preview All. Salesforce's own file preview opens
-     * BEHIND the quick action window, which then covers part of the document.
-     * The viewer shows a copy with the document name as its PDF title; its Download saves the original signed file.
-     * A file too large to load here (see getSignedFileContent) opens in Salesforce's file preview instead.
+     * Preview of one document in the same full-screen viewer as Preview All (above the quick action window).
+     * The viewer shows a copy with the document name as its PDF title; its Download saves the document as DocuSign
+     * returned it.
      */
     async previewInViewer(doc) {
         this.loadingSpinner = true;
         this.statusMessage = `Opening ${doc.name}...`;
         let bytes;
         try {
-            const base64 = await getSignedFileContent({ recordId: this.recordId, contentDocumentId: doc.documentId });
-            bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+            bytes = await this.fetchDocumentBytes(doc.documentId);
         } catch (error) {
-            const message = (error && error.body && error.body.message) || '';
-            if (message.includes('too large')) {
-                this.loadingSpinner = false;
-                this.statusMessage = null;
-                this.openStandardPreview(doc.documentId);
-            } else {
-                this.handleError(error);
-            }
+            this.handleError(error);
             return;
         }
         const original = new Blob([bytes], { type: 'application/pdf' });
@@ -320,7 +329,7 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
         await PdfViewer.open({
             size: 'full',
             label: doc.name,
-            description: 'Signed by the customer',
+            description: 'For signing by hand · not signed yet',
             pdfBlob: shown || original,
             downloadBlob: original,
             fileName: `${doc.name}.pdf`
@@ -339,14 +348,6 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
             console.warn(`Showing ${title} without a title`, error);
             return null;
         }
-    }
-
-    openStandardPreview(contentDocumentId) {
-        this[NavigationMixin.Navigate]({
-            type: 'standard__namedPage',
-            attributes: { pageName: 'filePreview' },
-            state: { selectedRecordId: contentDocumentId }
-        });
     }
 
     async loadPdfLib() {
@@ -376,7 +377,7 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
     }
 
     get combinedFileName() {
-        return `Signed Documents${this.documentsCaseNumber ? ' - ' + this.documentsCaseNumber : ''}.pdf`;
+        return `Documents for Signing${this.documentsCaseNumber ? ' - ' + this.documentsCaseNumber : ''}.pdf`;
     }
 
     async handlePreviewAll() {
@@ -386,7 +387,7 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
             await PdfViewer.open({
                 size: 'full',
                 label: this.combinedFileName,
-                description: `${pdf.count} signed ${pdf.count === 1 ? 'document' : 'documents'} · ${pdf.pages} pages`,
+                description: `${pdf.count} ${pdf.count === 1 ? 'document' : 'documents'} for signing · ${pdf.pages} pages`,
                 pdfBlob: pdf.blob,
                 fileName: this.combinedFileName
             });
@@ -423,15 +424,14 @@ export default class NewLoanDocusignDocs extends NavigationMixin(LightningElemen
                 const file = files[i];
                 this.statusMessage = `Adding document ${i + 1} of ${files.length}: ${file.name}...`;
                 try {
-                    const base64 = await getSignedFileContent({ recordId: this.recordId, contentDocumentId: file.documentId });
-                    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+                    const bytes = await this.fetchDocumentBytes(file.documentId);
                     const source = await this.pdfLib.PDFDocument.load(bytes, { ignoreEncryption: true });
                     const pages = await combined.copyPages(source, source.getPageIndices());
                     pages.forEach((page) => combined.addPage(page));
                     added++;
                 } catch (error) {
                     console.error(`Could not add ${file.name} to the combined PDF`, error);
-                    skipped.push((error && error.body && error.body.message) || file.name);
+                    skipped.push(`${file.name}: ${(error && error.body && error.body.message) || 'could not be read.'}`);
                 }
             }
             if (added === 0) {

@@ -1,6 +1,11 @@
 /**
- * @description  Backend of the "View Documents" button (LWC lWC04_TestDocuSignEmbeddedSigning).
- *               getSignedDocuments (used by View Documents): the documents the customer has SIGNED, i.e. the PDF
+ * @description  Backend of the "Generate Documents" quick action (LWC newLoanDocusignDocs).
+ *               getDocumentsForSigning / getEnvelopeDocumentContent (used by Generate Documents): while the Case's
+ *               latest DocuSign envelope is Sent or Delivered (not signed yet), the envelope's documents read from
+ *               DocuSign (one read-only call per list or document), so staff can print them for a customer who signs
+ *               by hand at the branch. Nothing is saved in Salesforce and nothing changes in DocuSign.
+ *               getSignedDocuments / getSignedFileContent (no longer used by an LWC, kept for reference): the
+ *               documents the customer has SIGNED, i.e. the PDF
  *               files that DocuSign wrote back to the Case after the Case's latest sent envelope was completed.
  *               They are the Case files whose title matches Label.Loans_DocuSignFilesKeywords (the same rule
  *               ContentDocumentLinkTriggerHandler uses for the DocuSign Documents tab). No DocuSign call is made:
@@ -30,6 +35,113 @@ public without sharing class DocuSignDocumentViewerController {
     // Largest file getSignedFileContent returns: the file plus its base64 text must fit in the 6 MB Apex heap
     @TestVisible
     private static final Integer MAX_COMBINED_FILE_BYTES = 2400000;
+    // Envelope statuses for which Generate Documents lists the documents for signing by hand (not signed yet)
+    private static final Set<String> FOR_SIGNING_STATUSES = new Set<String>{ 'Sent', 'Delivered' };
+
+    /**
+     * @description  For Generate Documents: the documents of the Case's latest SENT / DELIVERED / COMPLETED envelope:
+     *               - none                -> hasEnvelope false (nothing was sent to the customer yet);
+     *               - Completed           -> forSigning false, no documents (the customer has already signed);
+     *               - Sent or Delivered   -> forSigning true, with the envelope's documents in DocuSign's order
+     *                                        (no Certificate of Completion: it exists only once signed).
+     *               sentOn is when the envelope was sent from Salesforce (the envelope status record's CreatedDate).
+     * @return       hasEnvelope, envelopeId, status, sentOn, forSigning, caseNumber, documents [{ documentId, name }].
+     **/
+    @AuraEnabled
+    public static Map<String, Object> getDocumentsForSigning(Id recordId) {
+        List<Case> cases = [SELECT CaseNumber FROM Case WHERE Id = :recordId LIMIT 1];
+        Map<String, Object> result = new Map<String, Object>{
+            'hasEnvelope' => false, 'envelopeId' => null, 'status' => null, 'sentOn' => null, 'forSigning' => false,
+            'caseNumber' => cases.isEmpty() ? null : cases[0].CaseNumber,
+            'documents' => new List<Map<String, Object>>()
+        };
+        List<dfsle__EnvelopeStatus__c> latest = [
+            SELECT dfsle__DocuSignId__c, dfsle__Status__c, CreatedDate
+            FROM dfsle__EnvelopeStatus__c
+            WHERE dfsle__SourceId__c = :recordId
+              AND dfsle__Status__c IN :SENT_STATUSES
+              AND dfsle__DocuSignId__c != null
+            ORDER BY CreatedDate DESC
+            LIMIT 1
+        ];
+        if (latest.isEmpty()) {
+            return result;
+        }
+        String envelopeId = latest[0].dfsle__DocuSignId__c;
+        result.put('hasEnvelope', true);
+        result.put('envelopeId', envelopeId);
+        result.put('status', latest[0].dfsle__Status__c);
+        result.put('sentOn', latest[0].CreatedDate);
+        if (!FOR_SIGNING_STATUSES.contains(latest[0].dfsle__Status__c)) {
+            return result;
+        }
+        result.put('forSigning', true);
+
+        HttpResponse res;
+        try {
+            res = callDocuSign(envelopeId, '/documents');
+        } catch (Exception e) {
+            throw newAuraException('DocuSign could not be reached to list the documents. Please try again in a moment. ('
+                + e.getMessage() + ')');
+        }
+        if (res.getStatusCode() != 200) {
+            throw newAuraException('DocuSign returned ' + res.getStatusCode() + ' while listing the documents: ' + res.getBody());
+        }
+        List<Map<String, Object>> documents = new List<Map<String, Object>>();
+        List<Object> envelopeDocuments = (List<Object>) ((Map<String, Object>) JSON.deserializeUntyped(res.getBody()))
+            .get('envelopeDocuments');
+        for (Object o : (envelopeDocuments == null ? new List<Object>() : envelopeDocuments)) {
+            Map<String, Object> d = (Map<String, Object>) o;
+            if ((String) d.get('type') == 'content') {
+                documents.add(new Map<String, Object>{
+                    'documentId' => (String) d.get('documentId'),
+                    'name'       => stripPdfExtension((String) d.get('name'))
+                });
+            }
+        }
+        result.put('documents', documents);
+        return result;
+    }
+
+    /**
+     * @description  For Generate Documents (Preview, Download, Preview All, Download All): the content (base64) of
+     *               ONE document of the Case's envelope that is waiting for signing, read from DocuSign. One document
+     *               per call keeps each call within the 6 MB Apex heap. Only numeric document ids of a Sent / Delivered
+     *               envelope of this Case are accepted.
+     * @return       The document's PDF content as base64.
+     **/
+    @AuraEnabled
+    public static String getEnvelopeDocumentContent(Id recordId, String envelopeId, String documentId) {
+        if (String.isBlank(documentId) || !Pattern.matches('[0-9]{1,6}', documentId)) {
+            throw newAuraException('Invalid document.');
+        }
+        Integer owned = [
+            SELECT COUNT() FROM dfsle__EnvelopeStatus__c
+            WHERE dfsle__SourceId__c = :recordId
+              AND dfsle__DocuSignId__c = :envelopeId
+              AND dfsle__Status__c IN :FOR_SIGNING_STATUSES
+        ];
+        if (owned == 0) {
+            throw newAuraException('This DocuSign envelope is not on this Case or is no longer waiting for signing. '
+                + 'Close the window and open Generate Documents again.');
+        }
+        HttpResponse res;
+        try {
+            res = callDocuSign(envelopeId, '/documents/' + documentId);
+        } catch (Exception e) {
+            throw newAuraException('DocuSign could not return the document. Please try again in a moment. ('
+                + e.getMessage() + ')');
+        }
+        if (res.getStatusCode() != 200) {
+            throw newAuraException('DocuSign returned ' + res.getStatusCode() + ' while reading the document: ' + res.getBody());
+        }
+        Blob pdf = res.getBodyAsBlob();
+        if (pdf.size() > MAX_COMBINED_FILE_BYTES) {
+            throw newAuraException('This document is too large to open here ('
+                + (pdf.size() / 1048576.0).setScale(1) + ' MB).');
+        }
+        return EncodingUtil.base64Encode(pdf);
+    }
 
     /**
      * @description  For View Documents: the customer-signed documents of the Case.

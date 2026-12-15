@@ -462,4 +462,131 @@ private class DocuSignDocumentViewerControllerTest {
         Case c = [SELECT Id, CaseNumber FROM Case LIMIT 1];
         System.assertEquals(c.CaseNumber, DocuSignDocumentViewerController.getSignedDocuments(c.Id).get('caseNumber'));
     }
+
+    // ---------- getDocumentsForSigning / getEnvelopeDocumentContent (Generate Documents) ----------
+
+    @isTest
+    static void listsDocumentsForSigningOfDeliveredEnvelope() {
+        Case c = [SELECT Id, CaseNumber FROM Case LIMIT 1];
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
+        Test.startTest();
+        Map<String, Object> result = DocuSignDocumentViewerController.getDocumentsForSigning(c.Id);
+        Test.stopTest();
+
+        System.assertEquals(true, result.get('hasEnvelope'));
+        System.assertEquals(true, result.get('forSigning'), 'A Delivered envelope is waiting for signing');
+        System.assertEquals(ENVELOPE_ID, result.get('envelopeId'));
+        System.assertEquals('Delivered', result.get('status'));
+        System.assertNotEquals(null, result.get('sentOn'));
+        System.assertEquals(c.CaseNumber, result.get('caseNumber'));
+        List<Map<String, Object>> docs = (List<Map<String, Object>>) result.get('documents');
+        System.assertEquals(2, docs.size(), 'The two documents, without the Certificate of Completion');
+        System.assertEquals('1', docs[0].get('documentId'));
+        System.assertEquals('Loan Application Form_ila', docs[0].get('name'), '.pdf is removed from the name');
+        System.assertEquals('Promissory Note', docs[1].get('name'), 'In the order of the envelope');
+    }
+
+    @isTest
+    static void listsDocumentsForSigningOfSentEnvelope() {
+        dfsle__EnvelopeStatus__c envelope = [SELECT Id FROM dfsle__EnvelopeStatus__c LIMIT 1];
+        envelope.dfsle__Status__c = 'Sent';
+        update envelope;
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
+        Test.startTest();
+        Map<String, Object> result = DocuSignDocumentViewerController.getDocumentsForSigning(getCase().Id);
+        Test.stopTest();
+        System.assertEquals(true, result.get('forSigning'));
+        System.assertEquals(2, ((List<Object>) result.get('documents')).size());
+    }
+
+    @isTest
+    static void completedEnvelopeListsNoDocumentsForSigning() {
+        dfsle__EnvelopeStatus__c envelope = [SELECT Id FROM dfsle__EnvelopeStatus__c LIMIT 1];
+        envelope.dfsle__Status__c = 'Completed';
+        update envelope;
+        // No mock: a Completed envelope must not call DocuSign
+        Map<String, Object> result = DocuSignDocumentViewerController.getDocumentsForSigning(getCase().Id);
+        System.assertEquals(true, result.get('hasEnvelope'));
+        System.assertEquals(false, result.get('forSigning'), 'The customer has already signed');
+        System.assertEquals('Completed', result.get('status'));
+        System.assertEquals(0, ((List<Object>) result.get('documents')).size());
+    }
+
+    @isTest
+    static void noEnvelopeForSigning() {
+        delete [SELECT Id FROM dfsle__EnvelopeStatus__c];
+        Map<String, Object> result = DocuSignDocumentViewerController.getDocumentsForSigning(getCase().Id);
+        System.assertEquals(false, result.get('hasEnvelope'));
+        System.assertEquals(false, result.get('forSigning'));
+    }
+
+    @isTest
+    static void listingErrorForSigningIsReported() {
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(404));
+        String message;
+        Test.startTest();
+        try {
+            DocuSignDocumentViewerController.getDocumentsForSigning(getCase().Id);
+        } catch (AuraHandledException e) {
+            message = e.getMessage();
+        }
+        Test.stopTest();
+        System.assert(message != null && message.contains('404'), 'The DocuSign error should be shown: ' + message);
+    }
+
+    @isTest
+    static void returnsEnvelopeDocumentContent() {
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(200));
+        Test.startTest();
+        String content = DocuSignDocumentViewerController.getEnvelopeDocumentContent(getCase().Id, ENVELOPE_ID, '1');
+        Test.stopTest();
+        System.assertEquals('%PDF-1.4 test document', EncodingUtil.base64Decode(content).toString());
+    }
+
+    @isTest
+    static void envelopeDocumentErrorIsReported() {
+        Test.setMock(HttpCalloutMock.class, new DocuSignMock(500));
+        String message;
+        Test.startTest();
+        try {
+            DocuSignDocumentViewerController.getEnvelopeDocumentContent(getCase().Id, ENVELOPE_ID, '1');
+        } catch (AuraHandledException e) {
+            message = e.getMessage();
+        }
+        Test.stopTest();
+        System.assert(message != null && message.contains('500'), 'The DocuSign error should be shown: ' + message);
+    }
+
+    @isTest
+    static void rejectsNonNumericDocumentForSigning() {
+        Boolean thrown = false;
+        try {
+            DocuSignDocumentViewerController.getEnvelopeDocumentContent(getCase().Id, ENVELOPE_ID, 'combined');
+        } catch (AuraHandledException e) {
+            thrown = true;
+        }
+        System.assert(thrown, 'Only numeric document ids are allowed');
+    }
+
+    @isTest
+    static void rejectsEnvelopeNotWaitingForSigning() {
+        Boolean otherEnvelope = false;
+        try {
+            DocuSignDocumentViewerController.getEnvelopeDocumentContent(getCase().Id, 'another-envelope', '1');
+        } catch (AuraHandledException e) {
+            otherEnvelope = true;
+        }
+        System.assert(otherEnvelope, 'An envelope that is not on this Case must be rejected');
+
+        dfsle__EnvelopeStatus__c envelope = [SELECT Id FROM dfsle__EnvelopeStatus__c LIMIT 1];
+        envelope.dfsle__Status__c = 'Completed';
+        update envelope;
+        Boolean completed = false;
+        try {
+            DocuSignDocumentViewerController.getEnvelopeDocumentContent(getCase().Id, ENVELOPE_ID, '1');
+        } catch (AuraHandledException e) {
+            completed = true;
+        }
+        System.assert(completed, 'A Completed envelope is no longer waiting for signing');
+    }
 }

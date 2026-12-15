@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <QuickAction xmlns="http://soap.sforce.com/2006/04/metadata">
     <actionSubtype>ScreenAction</actionSubtype>
-    <description>Shows the customer-signed DocuSign documents of the loan Case (same as View Documents).</description>
+    <description>Shows the documents of the loan Case's Sent or Delivered DocuSign envelope, to print for signing by hand.</description>
     <label>Generate Documents</label>
     <lightningWebComponent>newLoanDocusignDocs</lightningWebComponent>
     <optionsCreateFeedItem>false</optionsCreateFeedItem>

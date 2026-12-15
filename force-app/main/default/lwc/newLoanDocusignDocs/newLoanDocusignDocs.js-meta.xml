@@ -2,8 +2,8 @@
 <LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata">
     <apiVersion>62.0</apiVersion>
     <isExposed>true</isExposed>
-    <masterLabel>Loan DocuSign Signed Documents</masterLabel>
-    <description>Generate Documents quick action: the customer-signed DocuSign documents of the loan Case.</description>
+    <masterLabel>Loan DocuSign Documents for Signing</masterLabel>
+    <description>Generate Documents quick action: the documents of the loan Case's Sent or Delivered DocuSign envelope, for signing by hand.</description>
     <targets>
         <target>lightning__RecordAction</target>
     </targets>

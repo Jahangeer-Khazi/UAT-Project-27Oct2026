@@ -6,10 +6,10 @@ const MARGIN_TOP_PX = 16;
 const MARGIN_SIDE_SHARE = 0.03; // of the screen width
 
 /**
- * Full-screen window with one PDF (one signed document, or the combined signed documents of newLoanDocusignDocs):
+ * Full-screen window with one PDF (one document, or the combined documents of newLoanDocusignDocs):
  * Download, Maximize / Restore and Close (or Esc).
  * Opened with NewLoanDocusignDocsPdfViewer.open({ size: 'full', label, description, pdfBlob, fileName }).
- * Optional downloadBlob: the file that Download saves when it differs from the one shown (the original signed file).
+ * Optional downloadBlob: the file that Download saves when it differs from the one shown (the document as it was received).
  *
  * The standard modal body is too short for a PDF, so the viewer covers the screen itself (position: fixed).
  * Inside a Salesforce modal, "fixed" is measured from the modal's frame, not from the screen. The viewer therefore
