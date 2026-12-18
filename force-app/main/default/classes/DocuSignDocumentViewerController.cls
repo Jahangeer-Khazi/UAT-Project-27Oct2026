@@ -150,7 +150,8 @@ public without sharing class DocuSignDocumentViewerController {
     /**
      * @description  Generate Documents: audit of a download. One Customer_Pages_Audit_Trail__c record per downloaded
      *               file (Download of one document, or each document in a Download All PDF), with the Customer CIF,
-     *               Case Number, Case Type, current user, file name, date/time and User Action = Downloaded.
+     *               Case Number, Case Type, current user, file name and User Action = Downloaded
+     *               (Date/Time is a formula field on the object, so it is not set here).
      *               Called by the LWC BEFORE the file is saved, so no download happens without its audit record.
      * @param        recordId   the Case
      * @param        fileNames  the names of the downloaded documents
@@ -174,7 +175,6 @@ public without sharing class DocuSignDocumentViewerController {
             throw newAuraException('The download could not be recorded: the Case was not found.');
         }
         Case cse = cases[0];
-        Datetime now = System.now();
         List<Customer_Pages_Audit_Trail__c> audits = new List<Customer_Pages_Audit_Trail__c>();
         for (String fileName : names) {
             audits.add(new Customer_Pages_Audit_Trail__c(
@@ -183,7 +183,6 @@ public without sharing class DocuSignDocumentViewerController {
                 Case_Type__c = String.isNotBlank(cse.Type) ? cse.Type : LOAN_CASE_TYPE,
                 User__c = UserInfo.getUserId(),
                 File_Name__c = fileName.left(200),
-                Date_Time__c = now,
                 User_Action__c = 'Downloaded'
             ));
         }
