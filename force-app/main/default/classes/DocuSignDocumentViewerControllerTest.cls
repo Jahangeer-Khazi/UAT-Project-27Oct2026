@@ -601,7 +601,7 @@ private class DocuSignDocumentViewerControllerTest {
 
         System.assertEquals(2, created, 'One record per file name; blank names are ignored');
         List<Customer_Pages_Audit_Trail__c> audits = [
-            SELECT Customer_CIF__c, Case_Number__c, Case_Type__c, User__c, File_Name__c, User_Action__c
+            SELECT Customer_CIF__c, Case_Number__c, Case_Type__c, User__c, File_Name__c, Page_Name__c, User_Action__c
             FROM Customer_Pages_Audit_Trail__c ORDER BY File_Name__c
         ];
         System.assertEquals(2, audits.size());
@@ -613,6 +613,7 @@ private class DocuSignDocumentViewerControllerTest {
             System.assertEquals(String.isNotBlank(c.Type) ? c.Type : 'New Loan / Finance Application', a.Case_Type__c);
             System.assertEquals(UserInfo.getUserId(), a.User__c);
             System.assertEquals('Downloaded', a.User_Action__c);
+            System.assertEquals('Specific Case Detail', a.Page_Name__c);
         }
     }
 

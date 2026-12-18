@@ -41,6 +41,8 @@ public without sharing class DocuSignDocumentViewerController {
     // Download audit (Customer_Pages_Audit_Trail__c): Case Type when the Case has none, most files in one call
     private static final String LOAN_CASE_TYPE = 'New Loan / Finance Application';
     private static final Integer MAX_AUDIT_FILES = 200;
+    // Same Page Name as the Case audit in StandardTabsAuditTrackController (restricted picklist value)
+    private static final String AUDIT_PAGE_NAME = 'Specific Case Detail';
 
     /**
      * @description  For Generate Documents: the documents of the Case's latest SENT / DELIVERED / COMPLETED envelope:
@@ -150,7 +152,7 @@ public without sharing class DocuSignDocumentViewerController {
     /**
      * @description  Generate Documents: audit of a download. One Customer_Pages_Audit_Trail__c record per downloaded
      *               file (Download of one document, or each document in a Download All PDF), with the Customer CIF,
-     *               Case Number, Case Type, current user, file name and User Action = Downloaded
+     *               Case Number, Case Type, current user, file name, Page Name = Specific Case Detail and User Action = Downloaded
      *               (Date/Time is a formula field on the object, so it is not set here).
      *               Called by the LWC BEFORE the file is saved, so no download happens without its audit record.
      * @param        recordId   the Case
@@ -183,6 +185,7 @@ public without sharing class DocuSignDocumentViewerController {
                 Case_Type__c = String.isNotBlank(cse.Type) ? cse.Type : LOAN_CASE_TYPE,
                 User__c = UserInfo.getUserId(),
                 File_Name__c = fileName.left(200),
+                Page_Name__c = AUDIT_PAGE_NAME,
                 User_Action__c = 'Downloaded'
             ));
         }
