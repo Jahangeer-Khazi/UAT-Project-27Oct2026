@@ -5,6 +5,7 @@ import { loadScript } from 'lightning/platformResourceLoader';
 import PDF_LIB from '@salesforce/resourceUrl/pdfMergeLibrary'; // pdf-lib, already used by documentPreviewAndDownload
 import getDocumentsForSigning from '@salesforce/apex/DocuSignDocumentViewerController.getDocumentsForSigning';
 import getEnvelopeDocumentContent from '@salesforce/apex/DocuSignDocumentViewerController.getEnvelopeDocumentContent';
+import logDocumentsDownloaded from '@salesforce/apex/DocuSignDocumentViewerController.logDocumentsDownloaded';
 import PdfViewer from 'c/newLoanDocusignDocsPdfViewer';
 
 // All Manager's Cheque pages are shown as ONE row (ila and Alburaq file names)
@@ -26,6 +27,8 @@ const WIDE_ACTION_STYLE = `
  * from DocuSign with the customer's details filled in, so staff can print them for a customer (e.g. VIP) who signs
  * by hand at the branch. Preview / Download of one document, and Preview All / Download All of all documents as one
  * PDF. A Completed envelope (already signed in DocuSign) or no envelope shows a message only.
+ * Every download (Download, Download All, or Download in the viewer) first creates one Customer_Pages_Audit_Trail__c
+ * record per document (User Action = Downloaded); the file is saved only once that has worked.
  */
 export default class NewLoanDocusignDocs extends LightningElement {
     _recordId;
@@ -316,6 +319,8 @@ export default class NewLoanDocusignDocs extends LightningElement {
         this.statusMessage = `Downloading ${doc.name}...`;
         try {
             const bytes = await this.fetchDocumentBytes(doc.documentId);
+            this.statusMessage = 'Recording the download...';
+            await logDocumentsDownloaded({ recordId: this.recordId, fileNames: [doc.name] });
             this.loadingSpinner = false;
             this.statusMessage = null;
             PdfViewer.saveBlob(new Blob([bytes], { type: 'application/pdf' }), `${doc.name}.pdf`);
@@ -350,7 +355,8 @@ export default class NewLoanDocusignDocs extends LightningElement {
             description: 'For signing by hand · not signed yet',
             pdfBlob: shown || original,
             downloadBlob: original,
-            fileName: `${doc.name}.pdf`
+            fileName: `${doc.name}.pdf`,
+            beforeDownload: () => this.recordDownload([doc.name])
         });
     }
 
@@ -365,6 +371,20 @@ export default class NewLoanDocusignDocs extends LightningElement {
         } catch (error) {
             console.warn(`Showing ${title} without a title`, error);
             return null;
+        }
+    }
+
+    /**
+     * Audit of a download from the viewer: one Customer_Pages_Audit_Trail__c record per document.
+     * @returns {Promise<boolean>} true when recorded (the file may be saved); false after an error toast
+     */
+    async recordDownload(fileNames) {
+        try {
+            await logDocumentsDownloaded({ recordId: this.recordId, fileNames });
+            return true;
+        } catch (error) {
+            this.handleError(error);
+            return false;
         }
     }
 
@@ -407,7 +427,8 @@ export default class NewLoanDocusignDocs extends LightningElement {
                 label: this.combinedFileName,
                 description: `${pdf.count} ${pdf.count === 1 ? 'document' : 'documents'} for signing · ${pdf.pages} pages`,
                 pdfBlob: pdf.blob,
-                fileName: this.combinedFileName
+                fileName: this.combinedFileName,
+                beforeDownload: () => this.recordDownload(pdf.names)
             });
         }
     }
@@ -415,6 +436,15 @@ export default class NewLoanDocusignDocs extends LightningElement {
     async handleDownloadAll() {
         const pdf = await this.buildCombinedPdf();
         if (pdf) {
+            // One audit record per document in the PDF; nothing is saved if this fails
+            this.loadingSpinner = true;
+            this.statusMessage = 'Recording the download...';
+            const recorded = await this.recordDownload(pdf.names);
+            this.loadingSpinner = false;
+            this.statusMessage = null;
+            if (!recorded) {
+                return;
+            }
             PdfViewer.saveBlob(pdf.blob, this.combinedFileName);
             this.showToast('Downloading', `${this.combinedFileName} (${pdf.count} documents) is downloading to your computer.`, 'success');
         }
@@ -424,7 +454,8 @@ export default class NewLoanDocusignDocs extends LightningElement {
      * Joins the ticked documents, in table order, into one PDF in the browser (pdf-lib).
      * Each file's content comes from Apex, one file per call. A file that cannot be added is left out and named
      * in a warning; nothing is returned when no file could be added.
-     * @returns {Promise<{blob: Blob, count: number, pages: number}|null>}
+     * names: the documents that are in the PDF (for the download audit).
+     * @returns {Promise<{blob: Blob, count: number, pages: number, names: string[]}|null>}
      */
     async buildCombinedPdf() {
         const files = this.selectedFiles;
@@ -434,6 +465,7 @@ export default class NewLoanDocusignDocs extends LightningElement {
         }
         this.loadingSpinner = true;
         const skipped = [];
+        const names = [];
         let added = 0;
         try {
             await this.loadPdfLib();
@@ -447,6 +479,7 @@ export default class NewLoanDocusignDocs extends LightningElement {
                     const pages = await combined.copyPages(source, source.getPageIndices());
                     pages.forEach((page) => combined.addPage(page));
                     added++;
+                    names.push(file.name);
                 } catch (error) {
                     console.error(`Could not add ${file.name} to the combined PDF`, error);
                     skipped.push(`${file.name}: ${(error && error.body && error.body.message) || 'could not be read.'}`);
@@ -469,7 +502,7 @@ export default class NewLoanDocusignDocs extends LightningElement {
                     mode: 'sticky'
                 }));
             }
-            return { blob: new Blob([pdfBytes], { type: 'application/pdf' }), count: added, pages: combined.getPageCount() };
+            return { blob: new Blob([pdfBytes], { type: 'application/pdf' }), count: added, pages: combined.getPageCount(), names };
         } catch (error) {
             this.handleError(error);
             return null;

@@ -589,4 +589,43 @@ private class DocuSignDocumentViewerControllerTest {
         }
         System.assert(completed, 'A Completed envelope is no longer waiting for signing');
     }
+
+    // ---------- download audit (Customer_Pages_Audit_Trail__c) ----------
+    @isTest
+    static void logsOneAuditRecordPerDownloadedFile() {
+        Case c = [SELECT Id, CaseNumber, Type, Account.CIF__pc FROM Case LIMIT 1];
+        Test.startTest();
+        Integer created = DocuSignDocumentViewerController.logDocumentsDownloaded(
+            c.Id, new List<String>{ 'Loan Application Form_ila', ' ', 'Tax Invoice - ila' });
+        Test.stopTest();
+
+        System.assertEquals(2, created, 'One record per file name; blank names are ignored');
+        List<Customer_Pages_Audit_Trail__c> audits = [
+            SELECT Customer_CIF__c, Case_Number__c, Case_Type__c, User__c, File_Name__c, Date_Time__c, User_Action__c
+            FROM Customer_Pages_Audit_Trail__c ORDER BY File_Name__c
+        ];
+        System.assertEquals(2, audits.size());
+        System.assertEquals('Loan Application Form_ila', audits[0].File_Name__c);
+        System.assertEquals('Tax Invoice - ila', audits[1].File_Name__c);
+        for (Customer_Pages_Audit_Trail__c a : audits) {
+            System.assertEquals('123456', a.Customer_CIF__c);
+            System.assertEquals(c.CaseNumber, a.Case_Number__c);
+            System.assertEquals(String.isNotBlank(c.Type) ? c.Type : 'New Loan / Finance Application', a.Case_Type__c);
+            System.assertEquals(UserInfo.getUserId(), a.User__c);
+            System.assertEquals('Downloaded', a.User_Action__c);
+            System.assertNotEquals(null, a.Date_Time__c);
+        }
+    }
+
+    @isTest
+    static void rejectsDownloadAuditWithoutFiles() {
+        Boolean rejected = false;
+        try {
+            DocuSignDocumentViewerController.logDocumentsDownloaded(getCase().Id, new List<String>{ '' });
+        } catch (AuraHandledException e) {
+            rejected = true;
+        }
+        System.assert(rejected, 'A download without file names must be rejected');
+        System.assertEquals(0, [SELECT COUNT() FROM Customer_Pages_Audit_Trail__c]);
+    }
 }

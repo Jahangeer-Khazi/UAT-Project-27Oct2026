@@ -3,7 +3,8 @@
  *               getDocumentsForSigning / getEnvelopeDocumentContent (used by Generate Documents): while the Case's
  *               latest DocuSign envelope is Sent or Delivered (not signed yet), the envelope's documents read from
  *               DocuSign (one read-only call per list or document), so staff can print them for a customer who signs
- *               by hand at the branch. Nothing is saved in Salesforce and nothing changes in DocuSign.
+ *               by hand at the branch. Nothing changes in DocuSign. logDocumentsDownloaded: one
+ *               Customer_Pages_Audit_Trail__c record (User Action = Downloaded) per downloaded document.
  *               getSignedDocuments / getSignedFileContent (no longer used by an LWC, kept for reference): the
  *               documents the customer has SIGNED, i.e. the PDF
  *               files that DocuSign wrote back to the Case after the Case's latest sent envelope was completed.
@@ -37,6 +38,9 @@ public without sharing class DocuSignDocumentViewerController {
     private static final Integer MAX_COMBINED_FILE_BYTES = 2400000;
     // Envelope statuses for which Generate Documents lists the documents for signing by hand (not signed yet)
     private static final Set<String> FOR_SIGNING_STATUSES = new Set<String>{ 'Sent', 'Delivered' };
+    // Download audit (Customer_Pages_Audit_Trail__c): Case Type when the Case has none, most files in one call
+    private static final String LOAN_CASE_TYPE = 'New Loan / Finance Application';
+    private static final Integer MAX_AUDIT_FILES = 200;
 
     /**
      * @description  For Generate Documents: the documents of the Case's latest SENT / DELIVERED / COMPLETED envelope:
@@ -141,6 +145,54 @@ public without sharing class DocuSignDocumentViewerController {
                 + (pdf.size() / 1048576.0).setScale(1) + ' MB).');
         }
         return EncodingUtil.base64Encode(pdf);
+    }
+
+    /**
+     * @description  Generate Documents: audit of a download. One Customer_Pages_Audit_Trail__c record per downloaded
+     *               file (Download of one document, or each document in a Download All PDF), with the Customer CIF,
+     *               Case Number, Case Type, current user, file name, date/time and User Action = Downloaded.
+     *               Called by the LWC BEFORE the file is saved, so no download happens without its audit record.
+     * @param        recordId   the Case
+     * @param        fileNames  the names of the downloaded documents
+     * @return       the number of audit records created
+     */
+    @AuraEnabled
+    public static Integer logDocumentsDownloaded(Id recordId, List<String> fileNames) {
+        List<String> names = new List<String>();
+        if (fileNames != null) {
+            for (String fileName : fileNames) {
+                if (String.isNotBlank(fileName)) {
+                    names.add(fileName.trim());
+                }
+            }
+        }
+        if (recordId == null || names.isEmpty() || names.size() > MAX_AUDIT_FILES) {
+            throw newAuraException('The download could not be recorded: no valid documents were given.');
+        }
+        List<Case> cases = [SELECT Id, CaseNumber, Type, Account.CIF__pc FROM Case WHERE Id = :recordId LIMIT 1];
+        if (cases.isEmpty()) {
+            throw newAuraException('The download could not be recorded: the Case was not found.');
+        }
+        Case cse = cases[0];
+        Datetime now = System.now();
+        List<Customer_Pages_Audit_Trail__c> audits = new List<Customer_Pages_Audit_Trail__c>();
+        for (String fileName : names) {
+            audits.add(new Customer_Pages_Audit_Trail__c(
+                Customer_CIF__c = cse.Account?.CIF__pc,
+                Case_Number__c = cse.CaseNumber,
+                Case_Type__c = String.isNotBlank(cse.Type) ? cse.Type : LOAN_CASE_TYPE,
+                User__c = UserInfo.getUserId(),
+                File_Name__c = fileName.left(200),
+                Date_Time__c = now,
+                User_Action__c = 'Downloaded'
+            ));
+        }
+        try {
+            insert audits;
+        } catch (DmlException e) {
+            throw newAuraException('The download could not be recorded in the audit trail: ' + e.getDmlMessage(0));
+        }
+        return audits.size();
     }
 
     /**

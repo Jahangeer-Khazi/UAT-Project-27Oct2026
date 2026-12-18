@@ -10,6 +10,8 @@ const MARGIN_SIDE_SHARE = 0.03; // of the screen width
  * Download, Maximize / Restore and Close (or Esc).
  * Opened with NewLoanDocusignDocsPdfViewer.open({ size: 'full', label, description, pdfBlob, fileName }).
  * Optional downloadBlob: the file that Download saves when it differs from the one shown (the document as it was received).
+ * Optional beforeDownload: a function run before Download saves the file (the download audit); it returns a Promise of
+ * true to save the file, or false to stop (the caller has shown the error).
  *
  * The standard modal body is too short for a PDF, so the viewer covers the screen itself (position: fixed).
  * Inside a Salesforce modal, "fixed" is measured from the modal's frame, not from the screen. The viewer therefore
@@ -19,6 +21,8 @@ export default class NewLoanDocusignDocsPdfViewer extends LightningModal {
     @api pdfBlob;
     @api fileName;
     @api downloadBlob;
+    @api beforeDownload;
+    downloading = false;
     pdfUrl;
     maximized = false;
     measured = false;
@@ -93,8 +97,19 @@ export default class NewLoanDocusignDocsPdfViewer extends LightningModal {
         this.maximized = !this.maximized;
     }
 
-    handleDownload() {
-        NewLoanDocusignDocsPdfViewer.saveBlob(this.downloadBlob || this.pdfBlob, this.fileName);
+    async handleDownload() {
+        if (this.downloading) {
+            return; // a second click while the download is being recorded
+        }
+        this.downloading = true;
+        try {
+            if (this.beforeDownload && !(await this.beforeDownload())) {
+                return;
+            }
+            NewLoanDocusignDocsPdfViewer.saveBlob(this.downloadBlob || this.pdfBlob, this.fileName);
+        } finally {
+            this.downloading = false;
+        }
     }
 
     handleClose() {
